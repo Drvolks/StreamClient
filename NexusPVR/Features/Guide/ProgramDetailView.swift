@@ -434,6 +434,38 @@ struct ProgramDetailView: View {
     }
     #endif
 
+    #if DISPATCHERPVR
+    @ViewBuilder
+    private func watchCatchupButton(prominent: Bool) -> some View {
+        let button = Button {
+            watchCatchup()
+        } label: {
+            HStack {
+                if isStartingCatchup {
+                    ProgressView()
+                        .tint(prominent ? .white : Theme.textPrimary)
+                } else {
+                    Image(systemName: "play.circle.fill")
+                    Text("Watch Catch-up")
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .disabled(isStartingCatchup)
+        .accessibilityIdentifier("watch-catchup-button")
+
+        #if os(tvOS)
+        button.buttonStyle(TVProgramPopupButtonStyle(variant: prominent ? .accent : .secondary))
+        #else
+        if prominent {
+            button.buttonStyle(AccentButtonStyle())
+        } else {
+            button.buttonStyle(SecondaryButtonStyle())
+        }
+        #endif
+    }
+    #endif
+
     #if !os(tvOS) && DISPATCHERPVR
     @ViewBuilder
     private var downloadCatchupButton: some View {
@@ -491,28 +523,12 @@ struct ProgramDetailView: View {
             }
 
             #if DISPATCHERPVR
-            if catchupAvailable, completedRecording == nil {
-                Button {
-                    watchCatchup()
-                } label: {
-                    HStack {
-                        if isStartingCatchup {
-                            ProgressView()
-                                .tint(.white)
-                        } else {
-                            Image(systemName: "play.circle.fill")
-                            Text("Watch Catch-up")
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                #if os(tvOS)
-                .buttonStyle(TVProgramPopupButtonStyle(variant: .accent))
-                #else
-                .buttonStyle(AccentButtonStyle())
-                #endif
-                .disabled(isStartingCatchup)
-                .accessibilityIdentifier("watch-catchup-button")
+            // Offered even when a recording of the programme exists: the
+            // catch-up archive may be a different (or better) copy, and it
+            // can still be downloaded. The recording stays the primary
+            // action, so catch-up drops to the secondary style then.
+            if catchupAvailable {
+                watchCatchupButton(prominent: completedRecording == nil || isScheduled)
 
                 #if !os(tvOS)
                 // Keeping an aired programme means downloading it: Dispatcharr
