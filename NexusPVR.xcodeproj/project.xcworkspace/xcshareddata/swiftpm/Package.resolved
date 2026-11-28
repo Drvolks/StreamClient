@@ -4,7 +4,7 @@
     {
       "identity" : "mpvkit",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Drvolks/MPVKit",
+      "location" : "gitea@gitea.drvolks.dev:drvolks/MPVKit.git",
       "state" : {
         "revision" : "a8e629cbfe96f9f975e073127fd7ce9bab0bb298",
         "version" : "0.42.0-drvolks.3"

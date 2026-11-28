@@ -257,7 +257,7 @@ Les fichiers complets sont dans `/mnt/agents/macbuild/results/<job_id>/`.
 - tvOS n'est pas couvert par `macbuild` (simulateurs iOS et build macOS seulement) : le code `#if os(tvOS)`
   n'est ni compilé ni testé là-bas. Signale-le quand un changement touche tvOS.
 - `Configs/Secret.xcconfig` est hors git : le Mac le fournit depuis son `secrets_dir`.
-- MPVKit (`https://github.com/Drvolks/MPVKit`) est une dépendance publique en HTTPS, résolue par le Mac.
+- MPVKit (`gitea@gitea.drvolks.dev:drvolks/MPVKit.git`) est résolue en SSH par le Mac (il lui faut une clé SSH acceptée par Gitea).
 
 ## XcodeBuildMCP Integration
 **IMPORTANT**: This project uses XcodeBuildMCP for all Xcode operations.
