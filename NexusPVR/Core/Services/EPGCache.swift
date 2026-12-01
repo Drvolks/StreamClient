@@ -645,6 +645,24 @@ final class EPGCache: ObservableObject {
         currentProgram(forChannelId: channel.id, at: date)
     }
 
+    /// The loaded guide program a recording was made from. The event id is
+    /// tried first, but servers renumber programs when they refresh the EPG
+    /// (and may reuse an id), so the name must agree in every case.
+    func program(recordedBy recording: Recording) -> Program? {
+        guard let channelId = recording.channelId else { return nil }
+        return Self.program(recordedBy: recording, in: epg[channelId] ?? [])
+    }
+
+    nonisolated static func program(recordedBy recording: Recording, in programs: [Program]) -> Program? {
+        guard let start = recording.startTime,
+              let duration = recording.duration else { return nil }
+        let candidates = programs.filter {
+            $0.name == recording.name && $0.start < start + duration && $0.end > start
+        }
+        return candidates.first { $0.id == recording.epgEventId }
+            ?? candidates.min { abs($0.start - start) < abs($1.start - start) }
+    }
+
     // MARK: - Search
 
     func searchPrograms(query: String) async -> [SearchResult] {

@@ -95,6 +95,9 @@ final class TopicsViewModel: ObservableObject {
                       let startTime = rec.startTime,
                       let duration = rec.duration else { return nil }
 
+                // Recordings carry no new / live flags: take them from the guide.
+                let guideProgram = cache.program(recordedBy: rec)
+
                 let program = Program(
                     id: rec.epgEventId ?? rec.id,
                     name: rec.name,
@@ -105,7 +108,9 @@ final class TopicsViewModel: ObservableObject {
                     genres: rec.genres,
                     channelId: channelId,
                     season: rec.season,
-                    episode: rec.episode
+                    episode: rec.episode,
+                    flaggedNew: guideProgram?.flaggedNew ?? false,
+                    flaggedLive: guideProgram?.flaggedLive ?? false
                 )
 
                 return MatchingProgram(

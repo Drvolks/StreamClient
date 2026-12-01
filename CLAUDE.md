@@ -124,6 +124,10 @@ The app communicates with NextPVR server via JSON API:
 - Window support is probed once per session (`DispatcharrGridWindow.probeURL`): a window-aware server rejects the inverted window with a 400, an older one ignores it and returns its default 25h grid.
 - Grid placeholder programmes have string ids hashed per process (`DispatcharrProgram.idWasSynthetic`) — fine for in-session dedup, never persist them.
 
+### NEW / LIVE badges
+- `Program.isNew` / `isLiveBroadcast` are true when the server flags the program (`flaggedNew` / `flaggedLive`) or its title carries a superscript marker (`EPGTitleMarkers`). Dispatcharr sends `is_new` / `is_live` on the grid and programs endpoints, and `<new/>` / `<live/>` in the XMLTV fallback. Code that rebuilds a `Program` must carry the flags over.
+- Dispatcharr recordings hold no flags: the Scheduled topic takes them from the guide (`EPGCache.program(recordedBy:)`); recording rows still go by the title marker only.
+
 ### Dispatcharr On Demand (#17)
 - `Features/VOD/`: `VODView` (poster index, one `VODKind` at a time) and `VODDetailView` (movie, or series with a season picker), built on the same `PosterCard` / `PosterHero` as the recorded-series pages. The views are `#if DISPATCHERPVR`; models, `DispatcharrVODRequest` and the two view models are not, so the NextPVR-hosted test target covers them through `VODProviding`.
 - API: `/api/vod/movies/` and `/api/vod/series/` (paged, `search`, `category=Name|type`), `/{id}/provider-info/` for a title (`?include_episodes=true` returns episodes keyed by season), playback through `/proxy/vod/movie|episode/{uuid}`. Image references may be absolute or server paths — always resolve them with `vodImageURL(_:)`.

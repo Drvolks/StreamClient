@@ -2774,7 +2774,7 @@ final class DispatcherClient: ObservableObject, PVRClientProtocol, VODProviding,
 
 // MARK: - XMLTV Parser
 
-private nonisolated final class XMLTVParserDelegate: NSObject, XMLParserDelegate {
+nonisolated final class XMLTVParserDelegate: NSObject, XMLParserDelegate {
     var programs: [Int: [Program]] = [:]
     private let channelNumberToId: [String: Int]
 
@@ -2791,6 +2791,8 @@ private nonisolated final class XMLTVParserDelegate: NSObject, XMLParserDelegate
     private var currentEpisodeNumSystem = ""
     private var parsedSeason: Int?
     private var parsedEpisode: Int?
+    private var isNew = false
+    private var isLive = false
     private var inProgramme = false
 
     private enum Field { case none, title, subTitle, desc, category, episodeNum, other }
@@ -2809,7 +2811,12 @@ private nonisolated final class XMLTVParserDelegate: NSObject, XMLParserDelegate
             currentElement = .episodeNum
             currentEpisodeNumSystem = attributeDict["system"] ?? ""
             episodeNumBuf.removeAll(keepingCapacity: true)
+        case "new", "live":
+            currentElement = .other
+            if elementName == "new" { isNew = true } else { isLive = true }
         case "programme":
+            isNew = false
+            isLive = false
             currentElement = .other
             inProgramme = true
             currentChannelAttr = attributeDict["channel"] ?? ""
@@ -2890,7 +2897,9 @@ private nonisolated final class XMLTVParserDelegate: NSObject, XMLParserDelegate
                 genres: genres,
                 channelId: channelId,
                 season: parsedSeason,
-                episode: parsedEpisode
+                episode: parsedEpisode,
+                flaggedNew: isNew,
+                flaggedLive: isLive
             )
 
             programs[channelId, default: []].append(program)

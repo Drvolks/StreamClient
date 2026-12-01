@@ -28,6 +28,10 @@ nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
     let season: Int?
     let episode: Int?
     let bannerURL: String?
+    /// Flagged as new / live by the server's EPG data (Dispatcharr), apart
+    /// from any marker in the title. Read `isNew` / `isLiveBroadcast` instead.
+    let flaggedNew: Bool
+    let flaggedLive: Bool
 
     var startDate: Date {
         Date(timeIntervalSince1970: TimeInterval(start))
@@ -54,14 +58,16 @@ nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
         Date() > endDate
     }
 
-    /// Whether the program name contains the "ᴺᵉʷ" marker
+    /// Whether the program is new: flagged by the server, or its name contains
+    /// the "ᴺᵉʷ" marker.
     var isNew: Bool {
-        name.contains(EPGTitleMarkers.new)
+        flaggedNew || name.contains(EPGTitleMarkers.new)
     }
 
-    /// Whether the program name contains the "ᴸᶦᵛᵉ" marker: it airs live.
+    /// Whether the program airs live: flagged by the server, or its name
+    /// contains the "ᴸᶦᵛᵉ" marker.
     var isLiveBroadcast: Bool {
-        EPGTitleMarkers.isLive(name)
+        flaggedLive || EPGTitleMarkers.isLive(name)
     }
 
     /// Like the NEW badge, the LIVE badge drops once the program has ended.
@@ -106,9 +112,10 @@ nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
         case channelId, channel_id
         case season
         case episode
+        case isNew = "is_new", isLive = "is_live"
     }
 
-    init(id: Int, name: String, subtitle: String?, desc: String?, start: Int, end: Int, genres: [String]?, channelId: Int?, season: Int? = nil, episode: Int? = nil, bannerURL: String? = nil) {
+    init(id: Int, name: String, subtitle: String?, desc: String?, start: Int, end: Int, genres: [String]?, channelId: Int?, season: Int? = nil, episode: Int? = nil, bannerURL: String? = nil, flaggedNew: Bool = false, flaggedLive: Bool = false) {
         self.id = id
         self.name = name
         self.subtitle = subtitle
@@ -120,6 +127,8 @@ nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
         self.season = season
         self.episode = episode
         self.bannerURL = bannerURL
+        self.flaggedNew = flaggedNew
+        self.flaggedLive = flaggedLive
     }
 
     init(from decoder: Decoder) throws {
@@ -172,6 +181,8 @@ nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
 
         season = try container.decodeIfPresent(Int.self, forKey: .season)
         episode = try container.decodeIfPresent(Int.self, forKey: .episode)
+        flaggedNew = (try? container.decodeIfPresent(Bool.self, forKey: .isNew)) ?? false
+        flaggedLive = (try? container.decodeIfPresent(Bool.self, forKey: .isLive)) ?? false
 
         let dynamic = try decoder.container(keyedBy: DynamicCodingKey.self)
         bannerURL = Program.decodeFirstString(

@@ -34,7 +34,9 @@ struct DispatcharrPositionSyncTests {
 
     /// Polls until `condition` holds or `timeout` passes. A fixed sleep is not enough
     /// on a loaded test machine (the whole suite runs in parallel).
-    private func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+    // Generous: with the whole target running in parallel, the main actor can be
+    // busy for longer than a few seconds. Success returns right away.
+    private func waitUntil(timeout: Duration = .seconds(60), _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + timeout
         while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))

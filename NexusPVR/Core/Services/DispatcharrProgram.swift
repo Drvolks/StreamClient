@@ -21,6 +21,9 @@ nonisolated struct DispatcharrProgram: Decodable, Sendable {
     let season: Int?
     let episode: Int?
     let bannerURL: String?
+    /// The EPG's `<new/>` and `<live/>` tags; false on servers that predate them.
+    let isNew: Bool
+    let isLive: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -34,6 +37,8 @@ nonisolated struct DispatcharrProgram: Decodable, Sendable {
         case epgDataId = "epg_data_id"
         case season
         case episode
+        case isNew = "is_new"
+        case isLive = "is_live"
     }
 
     init(from decoder: Decoder) throws {
@@ -82,6 +87,8 @@ nonisolated struct DispatcharrProgram: Decodable, Sendable {
 
         season = try container.decodeIfPresent(Int.self, forKey: .season)
         episode = try container.decodeIfPresent(Int.self, forKey: .episode)
+        isNew = (try? container.decodeIfPresent(Bool.self, forKey: .isNew)) ?? false
+        isLive = (try? container.decodeIfPresent(Bool.self, forKey: .isLive)) ?? false
 
         let dynamic = try decoder.container(keyedBy: DispatcharrDynamicCodingKey.self)
         bannerURL = decodeFirstDispatcharrImageField(
@@ -163,7 +170,9 @@ nonisolated struct DispatcharrProgram: Decodable, Sendable {
             channelId: channelId ?? channel,
             season: season,
             episode: episode,
-            bannerURL: bannerURL
+            bannerURL: bannerURL,
+            flaggedNew: isNew,
+            flaggedLive: isLive
         )
     }
 
