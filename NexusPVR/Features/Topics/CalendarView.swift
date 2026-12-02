@@ -85,24 +85,15 @@ struct CalendarView: View {
     }
 
     private var filteredPrograms: [MatchingProgram] {
-        if selectedKeyword == MatchingProgram.scheduledKeyword {
-            // Show all scheduled recordings
-            return calendarPrograms.filter { $0.matchedKeyword == MatchingProgram.scheduledKeyword }
-        } else if !selectedKeyword.isEmpty {
-            // Show only the selected topic keyword
-            return calendarPrograms.filter { $0.matchedKeyword == selectedKeyword }
-        }
-        // "All": deduplicate — if a program has both a topic and "Scheduled" entry, keep the topic one
-        let scheduledIds = Set(
-            calendarPrograms.filter { $0.matchedKeyword == MatchingProgram.scheduledKeyword }.map { $0.program.id }
-        )
-        let topicIds = Set(
-            calendarPrograms.filter { $0.matchedKeyword != MatchingProgram.scheduledKeyword }.map { $0.program.id }
-        )
-        let duplicateIds = scheduledIds.intersection(topicIds)
-        return calendarPrograms.filter {
-            !($0.matchedKeyword == MatchingProgram.scheduledKeyword && duplicateIds.contains($0.program.id))
-        }
+        CalendarProgramFilter(keyword: selectedKeyword, scheduledOnly: scheduledOnly)
+            .apply(to: calendarPrograms, scheduledProgramIds: scheduledProgramIds)
+    }
+
+    /// Kept in `AppState` with the visible day, so it survives macOS swapping
+    /// the calendar out for the player.
+    private var scheduledOnly: Bool {
+        get { appState.calendarShowsScheduledOnly }
+        nonmutating set { appState.calendarShowsScheduledOnly = newValue }
     }
 
     private var programsByDate: [Date: [MatchingProgram]] {
@@ -208,8 +199,17 @@ struct CalendarView: View {
                             }
                             .tint(colorForKeyword(keyword))
                         }
+                        Divider()
+                        Toggle(isOn: $appState.calendarShowsScheduledOnly) {
+                            Label("Scheduled Only", systemImage: "record.circle")
+                        }
                     } label: {
                         HStack(spacing: 4) {
+                            if scheduledOnly {
+                                Image(systemName: "record.circle.fill")
+                                    .font(.tvScaled(size: 11))
+                                    .foregroundStyle(Theme.recording)
+                            }
                             if !selectedKeyword.isEmpty {
                                 Circle()
                                     .fill(colorForKeyword(selectedKeyword))
@@ -222,6 +222,7 @@ struct CalendarView: View {
                                 .font(.tvScaled(size: 10))
                         }
                     }
+                    .accessibilityIdentifier("calendar-filter-menu")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Picker("", selection: $viewMode) {
@@ -315,6 +316,7 @@ struct CalendarView: View {
             canGoBack: canNavigateBack,
             viewMode: $viewMode,
             selectedKeyword: $selectedKeyword,
+            scheduledOnly: $appState.calendarShowsScheduledOnly,
             keywordOptions: [("All topics", "")] + keywords.map { ($0, $0) },
             onBack: navigateBack,
             onForward: navigateForward,

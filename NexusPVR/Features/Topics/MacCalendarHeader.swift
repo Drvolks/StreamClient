@@ -14,6 +14,7 @@ struct MacCalendarHeader: View {
     let canGoBack: Bool
     @Binding var viewMode: CalendarView.ViewMode
     @Binding var selectedKeyword: String
+    @Binding var scheduledOnly: Bool
     let keywordOptions: [(label: String, value: String)]
     let onBack: () -> Void
     let onForward: () -> Void
@@ -53,6 +54,8 @@ struct MacCalendarHeader: View {
 
             Spacer(minLength: Theme.spacingSM)
 
+            scheduledToggle
+
             MidnightPicker(title: "Topic", selection: $selectedKeyword, options: keywordOptions)
 
             modeSwitch
@@ -89,6 +92,38 @@ struct MacCalendarHeader: View {
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityLabel(label)
+    }
+
+    /// "Scheduled" pill: on the accent field while only programs scheduled
+    /// to be recorded are shown.
+    private var scheduledToggle: some View {
+        Button {
+            scheduledOnly.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: scheduledOnly ? "record.circle.fill" : "record.circle")
+                    .font(.system(size: 11, weight: .heavy))
+                Text("Scheduled")
+                    .midnightKicker(10.5)
+            }
+            .foregroundStyle(scheduledOnly ? MidnightPalette.fieldInk : MidnightPalette.ink)
+            .padding(.horizontal, 12)
+            .frame(height: MacGuideHeaderMetrics.searchHeight)
+            .background {
+                if scheduledOnly {
+                    Rectangle().fill(MidnightGradients.field(colorScheme))
+                }
+            }
+            .clipShape(MidnightControlShape())
+            .overlay { MidnightControlShape().strokeBorder(MidnightPalette.line, lineWidth: 1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Show only programs scheduled to be recorded")
+        .accessibilityLabel("Scheduled only")
+        .accessibilityAddTraits(scheduledOnly ? .isSelected : [])
+        .accessibilityIdentifier("calendar-scheduled-only")
     }
 
     /// Square two-way switch; the current mode sits on the accent field.

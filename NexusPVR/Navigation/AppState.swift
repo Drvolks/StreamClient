@@ -43,6 +43,8 @@ final class AppState: ObservableObject {
     /// Persists the calendar's visible day while macOS temporarily replaces
     /// navigation with PlayerView during catch-up playback.
     @Published var calendarSelectedDate = Date()
+    /// Calendar filter: only programs scheduled to be recorded.
+    @Published var calendarShowsScheduledOnly = false
 
     // Recordings filter state (shared between RecordingsListView and iOS nav bar)
     @Published var recordingsFilter: RecordingsFilter = .completed
