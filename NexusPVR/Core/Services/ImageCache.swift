@@ -18,30 +18,37 @@ nonisolated final class ImageCache: @unchecked Sendable {
         cache.countLimit = 100
     }
 
-    nonisolated func image(for url: URL) -> PlatformImage? {
+    nonisolated func image(for url: URL, maxPixels: CGFloat? = nil) -> PlatformImage? {
         lock.lock()
         defer { lock.unlock() }
-        return cache.object(forKey: url.absoluteString as NSString)
+        return cache.object(forKey: key(url, maxPixels))
     }
 
-    nonisolated func setImage(_ image: PlatformImage, for url: URL) {
+    nonisolated func setImage(_ image: PlatformImage, for url: URL, maxPixels: CGFloat? = nil) {
         lock.lock()
         defer { lock.unlock() }
         // Estimate cost based on image size
         let cost = Int(image.size.width * image.size.height * 4)
-        cache.setObject(image, forKey: url.absoluteString as NSString, cost: cost)
+        cache.setObject(image, forKey: key(url, maxPixels), cost: cost)
     }
 
-    func removeImage(for url: URL) {
+    func removeImage(for url: URL, maxPixels: CGFloat? = nil) {
         lock.lock()
         defer { lock.unlock() }
-        cache.removeObject(forKey: url.absoluteString as NSString)
+        cache.removeObject(forKey: key(url, maxPixels))
     }
 
     func clearCache() {
         lock.lock()
         defer { lock.unlock() }
         cache.removeAllObjects()
+    }
+
+    /// One entry per decoded size: some providers send the same image as a
+    /// title's poster, shown small, and as its fanart.
+    private nonisolated func key(_ url: URL, _ maxPixels: CGFloat?) -> NSString {
+        guard let maxPixels else { return url.absoluteString as NSString }
+        return "\(url.absoluteString)#\(Int(maxPixels))" as NSString
     }
 
     /// Preload multiple images in the background with concurrency limit
@@ -79,9 +86,9 @@ nonisolated final class ImageCache: @unchecked Sendable {
 
 /// Protocol for image caching — allows test doubles and alternative implementations.
 protocol ImageCaching: Sendable {
-    func image(for url: URL) -> PlatformImage?
-    func setImage(_ image: PlatformImage, for url: URL)
-    func removeImage(for url: URL)
+    func image(for url: URL, maxPixels: CGFloat?) -> PlatformImage?
+    func setImage(_ image: PlatformImage, for url: URL, maxPixels: CGFloat?)
+    func removeImage(for url: URL, maxPixels: CGFloat?)
     func clearCache()
 }
 

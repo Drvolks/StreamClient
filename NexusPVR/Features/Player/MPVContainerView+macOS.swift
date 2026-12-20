@@ -163,11 +163,12 @@ final class MPVPlayerPixelBufferNSViewController: NSViewController {
         }
     }
 
-    /// The pixelbuffer VO delivers frames at the coded resolution with no
-    /// sample-aspect metadata, so anamorphic streams would render squeezed if
-    /// the layer simply fit the pixel grid. Size the layer to mpv's display
-    /// aspect and let the frames fill it instead (#152). Falls back to plain
-    /// aspect-fit while the aspect is still unknown.
+    /// The pixelbuffer VO delivers frames at the coded resolution, and only
+    /// those decoded in hardware carry sample-aspect metadata: anamorphic
+    /// streams decoded in software would render squeezed if the layer simply
+    /// fit the pixel grid. Size the layer to mpv's display aspect and let the
+    /// frames fill it instead (#152). Falls back to plain aspect-fit while the
+    /// aspect is still unknown.
     private func updateDisplayLayerGeometry() {
         guard let displayLayer = bridge?.displayLayer else { return }
         if let aspect = player?.videoDisplayAspect {

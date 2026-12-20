@@ -36,6 +36,7 @@ NexusPVR/
 │   ├── Services/
 │   │   ├── NextPVRClient.swift    # Main API client with authentication
 │   │   ├── ImageCache.swift       # In-memory image cache
+│   │   ├── ImageDecoder.swift     # Decodes posters no larger than the screen needs
 │   │   └── MD5Hasher.swift        # MD5 hashing for authentication
 │   └── Extensions/
 │       └── Notification+Extensions.swift  # Notification names (preferencesDidSync, recordingsDidChange)
@@ -199,6 +200,8 @@ All player code lives in `Features/Player/PlayerView.swift`:
 - `MPVContainerView` struct - Platform wrapper (NSViewRepresentable on macOS, UIViewRepresentable on iOS/tvOS)
 - `PlayerView` - Main SwiftUI view wrapping the player
 - Seek times configurable in settings (separate backward/forward)
+- Hardware decoding: `hwdec=videotoolbox` shows the decoder's own frames without copying them (MPVKit >= 0.42.0-drvolks.5; before, every frame was copied). Keep it rather than `auto-safe`, which tries `videotoolbox-copy` before software: a stream VideoToolbox refuses (interlaced H.264) then starts one keyframe later. Frames decoded in software and deinterlaced ones still go through memory
+- HTTPS streams: MPVKit's GnuTLS doesn't detect the CPU's AES instructions on Apple systems and decrypted in plain C. `TLSHardwareAES.m` turns them on from a `+load`, before GnuTLS starts, which only works while MPVKit is linked statically; `TLSHardwareAESTests` fails when it has no effect
 - Token renewal during playback: mpv copies `http-header-fields` when a stream opens, so Dispatcharr's 30-minute JWT used to expire mid-recording (every HLS segment 401, player quits). `DispatcherClient.accessToken`'s `didSet` passes each new token to `StreamHeaderOverride` (MPVKit FFmpeg patch 0001, `av_http_set_header_override`), which swaps it into later requests that already carry `Authorization`; `scheduleTokenRenewal` renews 5 minutes before expiry so a playing stream never sends an expired one. Needs MPVKit >= 0.42.0-drvolks.3
 - Audio output (#209): macOS `ao=coreaudio,avfoundation`; iOS/tvOS `ao=avfoundation,audiounit` (AVSampleBufferAudioRenderer, which downmixes to the route itself; audiounit is the fallback and relies on MPVKit patch 0006, since on tvOS 26.4 it can't read the output's channel layout and stock mpv opens no audio). The Event Log gets an "Audio output: …" line (output and layout) whenever it changes.
 

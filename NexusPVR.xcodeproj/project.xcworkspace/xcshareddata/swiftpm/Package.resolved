@@ -1,13 +1,13 @@
 {
-  "originHash" : "85050b4c86bb4bbfaaad5ea176bf85964e72a0d85e9879a7b95a1d7cdae04905",
+  "originHash" : "9ee197a78593c5097a7ab3847840bcae4670f071784a23dedb030cd9cda31631",
   "pins" : [
     {
       "identity" : "mpvkit",
       "kind" : "remoteSourceControl",
       "location" : "gitea@gitea.drvolks.dev:drvolks/MPVKit.git",
       "state" : {
-        "revision" : "a8e629cbfe96f9f975e073127fd7ce9bab0bb298",
-        "version" : "0.42.0-drvolks.3"
+        "revision" : "5272c2e29644b412d369800225ccf8711593039f",
+        "version" : "0.42.0-drvolks.5"
       }
     }
   ],

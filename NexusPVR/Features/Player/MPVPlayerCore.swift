@@ -532,7 +532,7 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
     /// Display aspect ratio (width / height) of the current video as reported
     /// by mpv, which folds in the stream's sample aspect ratio. `nil` while no
     /// video is loaded or the aspect is unknown. Used by the PixelBuffer
-    /// renderer, which receives frames stripped of aspect metadata (#152).
+    /// renderer: only frames decoded in hardware carry their own aspect (#152).
     var videoDisplayAspect: Double? {
         guard let mpv = mpv else { return nil }
         var aspect: Double = 0
@@ -777,9 +777,13 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
         mpv_set_option_string(mpv, "load-positioning", "no")
         mpv_set_option_string(mpv, "input-default-bindings", "no")
 
-        // Hardware decoding - only H.264/HEVC use hardware decode
-        // AV1/VP9 forced to software (AV1 hwdec is broken on iOS, causes texture errors)
-        mpv_set_option_string(mpv, "hwdec", "auto-safe")
+        // Hardware decoding for H.264, HEVC and AV1; anything else is decoded in
+        // software. `videotoolbox` shows the decoder's own frames without copying
+        // them. Not `auto-safe`: it also tries `videotoolbox-copy` before software,
+        // and since mpv doesn't decode refused packets again with the fallback
+        // setting below, a stream VideoToolbox refuses (interlaced H.264 on some
+        // devices) would start one keyframe later.
+        mpv_set_option_string(mpv, "hwdec", "videotoolbox")
         mpv_set_option_string(mpv, "hwdec-codecs", "h264,hevc,av1")
         // Allow more hw decode failures before permanent fallback to software.
         // Live MPEG-TS streams start mid-GOP without SPS/PPS, causing initial

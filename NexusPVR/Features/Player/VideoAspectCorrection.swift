@@ -10,10 +10,10 @@ import CoreGraphics
 /// Geometry helper for the PixelBuffer renderer.
 ///
 /// `vo=pixelbuffer` hands `AVSampleBufferDisplayLayer` a `CVPixelBuffer` sized
-/// to the *coded* resolution with no sample-aspect metadata attached, so the
-/// layer treats every frame as square-pixel. Anamorphic broadcast SD — e.g. a
-/// 720x576 DVB-T feed with a 64:45 sample aspect and a 16:9 display aspect —
-/// therefore renders horizontally squeezed.
+/// to the *coded* resolution. Only frames decoded in hardware carry their
+/// sample aspect; the layer treats the others as square-pixel, so anamorphic
+/// broadcast SD — e.g. a 720x576 DVB-T feed with a 64:45 sample aspect and a
+/// 16:9 display aspect — would render horizontally squeezed.
 ///
 /// The fix is to size the display layer to the stream's display aspect ratio
 /// and let it fill that rect, instead of letting it fit the raw pixel grid.

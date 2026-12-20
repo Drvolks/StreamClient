@@ -9,6 +9,8 @@ import SwiftUI
 
 struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     let url: URL?
+    /// Longest side to decode, see `ImageDecoder`. Nil keeps the whole image.
+    let maxPixels: CGFloat?
     let content: (Image) -> Content
     let placeholder: () -> Placeholder
     /// Shown when there is no URL or the image can't be loaded. Nil keeps the
@@ -23,11 +25,13 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
 
     init(
         url: URL?,
+        maxPixels: CGFloat? = nil,
         imageCache: any ImageCaching = Dependencies.imageCache,
         @ViewBuilder content: @escaping (Image) -> Content,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         self.url = url
+        self.maxPixels = maxPixels
         self.imageCache = imageCache
         self.content = content
         self.placeholder = placeholder
@@ -36,12 +40,14 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
 
     init<Fallback: View>(
         url: URL?,
+        maxPixels: CGFloat? = nil,
         imageCache: any ImageCaching = Dependencies.imageCache,
         @ViewBuilder content: @escaping (Image) -> Content,
         @ViewBuilder placeholder: @escaping () -> Placeholder,
         @ViewBuilder fallback: @escaping () -> Fallback
     ) {
         self.url = url
+        self.maxPixels = maxPixels
         self.imageCache = imageCache
         self.content = content
         self.placeholder = placeholder
@@ -78,7 +84,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
             isLoading = false
 
             guard let newURL else { return }
-            if let cached = imageCache.image(for: newURL) {
+            if let cached = imageCache.image(for: newURL, maxPixels: maxPixels) {
                 loadedImage = cached
             } else {
                 loadImage()
@@ -89,9 +95,10 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     private func loadImage() {
         guard let url = url, !isLoading else { return }
         let requestedURL = url
+        let maxPixels = maxPixels
 
         // Check cache first
-        if let cached = imageCache.image(for: requestedURL) {
+        if let cached = imageCache.image(for: requestedURL, maxPixels: maxPixels) {
             loadedImage = cached
             return
         }
@@ -101,8 +108,11 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         Task {
             do {
                 let (data, _) = try await URLSession.shared.data(from: requestedURL)
-                if let image = PlatformImage(data: data) {
-                    imageCache.setImage(image, for: requestedURL)
+                let decoded = await Task.detached(priority: .userInitiated) {
+                    ImageDecoder.decode(data, maxPixels: maxPixels)
+                }.value
+                if let image = decoded {
+                    imageCache.setImage(image, for: requestedURL, maxPixels: maxPixels)
                     await MainActor.run {
                         guard self.url == requestedURL else { return }
                         loadedImage = image

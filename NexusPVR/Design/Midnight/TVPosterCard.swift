@@ -53,7 +53,7 @@ struct TVPosterCard: View {
         ZStack {
             Rectangle().fill(MidnightGradients.channelPlate(colorScheme))
             if let posterURL {
-                CachedAsyncImage(url: posterURL) { image in
+                CachedAsyncImage(url: posterURL, maxPixels: ImageDecoder.posterPixels) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
                     ProgressView()
