@@ -287,6 +287,7 @@ platform (e.g. the Dispatcharr variant, or tvOS), and switch back with
 `session_use_defaults_profile`.
 
 - **Build**: `mcp__XcodeBuildMCP__build_sim` for simulator builds
+  (with Swift packages, pass the sandbox flags below via `extraArgs`)
 - **Test**: `mcp__XcodeBuildMCP__test_sim`; pass `-only-testing:` via
   `extraArgs` to run one suite instead of the whole target
 - **Clean**: `mcp__XcodeBuildMCP__clean` before major rebuilds
@@ -301,6 +302,13 @@ The project has two app schemes:
 
 (`NexusPVR TopShelf` and `DispatcherPVR TopShelf` are the tvOS Top Shelf
 extensions, built as part of their app scheme.)
+
+### Sandbox flags and secret file
+
+- `swift build`: add `--disable-sandbox`.
+- `xcodebuild` with Swift packages: add
+  `-IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1`.
+- `Configs/Secret.xcconfig` (git-ignored) is not in the worktree: it lives in the project source. Copy it from there to `Configs/Secret.xcconfig` before building.
 
 ### Running the App
 
