@@ -42,6 +42,13 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
     /// so it can be stopped on teardown or channel change. Mutually exclusive
     /// with `activeLiveChannelId`: a stream is either direct or transcoded.
     private var activeTranscodeChannelId: Int?
+    /// Address the player was given for the open live stream, direct or
+    /// transcoded — see `stopLiveStream(openedAt:)`.
+    private var openLiveStreamURL: URL?
+    /// SID the open live stream belongs to. Playing a recording signs in again
+    /// (`refreshSessionForStreaming`), and the server doesn't recognise the
+    /// stream under the new SID, so it is renewed and stopped under this one.
+    private var liveStreamSID: String?
 
     /// Live TV stream quality, read from user preferences when a stream starts.
     /// Overridable so tests can drive the transcode path without writing to the
@@ -113,6 +120,7 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
     func updateConfig(_ newConfig: ServerConfig) {
         config = newConfig
         sid = nil
+        liveStreamSID = nil
         isAuthenticated = false
     }
 
@@ -523,6 +531,7 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
 
     func disconnect() {
         sid = nil
+        liveStreamSID = nil
         isAuthenticated = false
     }
 
@@ -854,10 +863,14 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
 
         // Release any previous stream before rotating the SID, otherwise the old
         // handle lingers until the server times it out and may hold a tuner.
+        if let openLiveStreamURL {
+            NotificationCenter.default.post(name: .liveStreamWillStop, object: openLiveStreamURL)
+        }
         await stopLiveStream()
 
         try await refreshSessionForStreaming()
         guard let sid else { throw NextPVRError.sessionExpired }
+        liveStreamSID = sid
 
         // A transcoded stream is a different protocol, not a parameter on this
         // one: HLS off `channel.transcode.m3u8` rather than a raw transport
@@ -877,6 +890,7 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
 
         if let profile = quality.profileName {
             if let url = await startTranscodedStream(channelId: channelId, profile: profile, sid: sid) {
+                openLiveStreamURL = url
                 return url
             }
             // Every reason for landing here is logged in detail by
@@ -902,6 +916,7 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
             throw NextPVRError.invalidResponse
         }
         activeLiveStreamURL = timeshifted ? url : nil
+        openLiveStreamURL = url
         return url
     }
 
@@ -958,13 +973,21 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
     /// break a transcoded stream just as surely as a direct one.
     var hasActiveLiveStream: Bool { activeLiveChannelId != nil || activeTranscodeChannelId != nil }
 
+    func stopLiveStream(openedAt url: URL) async {
+        guard url == openLiveStreamURL else { return }
+        await stopLiveStream()
+    }
+
     /// Releases the server-side timeshift buffer so the tuner is freed immediately
     /// rather than after the 15s renewal timeout. Best-effort: teardown must not
     /// throw or block.
-    func stopLiveStream() async {
+    private func stopLiveStream() async {
         guard !config.isDemoMode else { return }
+        openLiveStreamURL = nil
         if activeTranscodeChannelId != nil {
             await stopTranscodedStream()
+            // A direct stream found now would be the next one, opened meanwhile.
+            return
         }
         guard activeLiveChannelId != nil else { return }
         activeLiveChannelId = nil
@@ -976,7 +999,7 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
     /// (not `/services/service` like every other method here) and answer raw XML.
     @discardableResult
     private func streamAction(_ method: String, params: [String: String] = [:]) async throws -> Data {
-        guard let sid else { throw NextPVRError.sessionExpired }
+        guard let sid = liveStreamSID else { throw NextPVRError.sessionExpired }
 
         var components = URLComponents(string: "\(baseURL)/service")!
         var items = [
@@ -1169,8 +1192,8 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
     /// that, with the info call throttled since it's only for buffer state.
     ///
     /// Deliberately never rotates the SID: the renewal has to target the session that
-    /// opened `/live`, so calling `refreshSessionForStreaming()` here would orphan the
-    /// handle we're trying to keep alive.
+    /// opened `/live` (`liveStreamSID`), so calling `refreshSessionForStreaming()` here
+    /// would orphan the handle we're trying to keep alive.
     @discardableResult
     func renewLiveStream() async throws -> LiveStreamInfo? {
         guard !config.isDemoMode else { return nil }
@@ -1201,7 +1224,7 @@ final class NextPVRClient: ObservableObject, PVRClientProtocol {
     /// Fetches the timeshift buffer state. Reports only — does not renew the handle.
     @discardableResult
     private func fetchStreamInfo() async throws -> LiveStreamInfo? {
-        guard let sid else { throw NextPVRError.sessionExpired }
+        guard let sid = liveStreamSID else { throw NextPVRError.sessionExpired }
 
         // NextPVR only routes this method under `/service` — `/services/service`
         // (used by every other method here) answers 404.

@@ -15,12 +15,19 @@ import MPVPixelBufferBridge
 class MPVPlayerPixelBufferView: UIView {
     private let session: any ActivePlayerSessionManaging
     private let networkEventLogger: any NetworkEventLogging
-    var isPaused: Bool { session.player?.isPaused ?? true }
+    /// The player this view was set up with. Not the session's: that one can
+    /// already be playing something else while this view is being removed.
+    private weak var player: MPVPlayerCore?
+    private var owner: UUID?
+    /// Whether the session's player and display layer are still this view's.
+    private var ownsSession: Bool { owner != nil && session.owner == owner }
+    var isPaused: Bool { player?.isPaused ?? true }
     var onPositionUpdate: ((Double, Double) -> Void)?
     var onPlaybackEnded: (() -> Void)?
     var onPlaybackRestarted: (() -> Void)?
     var onVideoInfoUpdate: ((String?, Int?, String?, String?, Int64, String?, Double) -> Void)?
-    var recordingMonitor: MPVRecordingMonitor? { session.player?.recordingMonitor }
+    var recordingMonitor: MPVRecordingMonitor? { player?.recordingMonitor }
+    /// Whether `setup` took over a player that is already playing.
     private(set) var isReconnected = false
 
     #if os(tvOS)
@@ -74,6 +81,7 @@ class MPVPlayerPixelBufferView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard ownsSession else { return }
         if session.displayLayer.superlayer !== layer {
             layer.addSublayer(session.displayLayer)
         }
@@ -83,7 +91,8 @@ class MPVPlayerPixelBufferView: UIView {
     /// Callable from mpv's threads — the geometry update itself is main-thread only.
     private nonisolated func updateDisplayLayerGeometryOnMain() {
         MPVPlayerCore.scheduleOnMain { [weak self] in
-            self?.updateDisplayLayerGeometry()
+            guard let self, self.ownsSession else { return }
+            self.updateDisplayLayerGeometry()
         }
     }
 
@@ -95,7 +104,7 @@ class MPVPlayerPixelBufferView: UIView {
     /// aspect is still unknown.
     private func updateDisplayLayerGeometry() {
         let displayLayer = session.displayLayer
-        if let aspect = session.player?.videoDisplayAspect {
+        if let aspect = player?.videoDisplayAspect {
             displayLayer.videoGravity = .resize
             displayLayer.frame = VideoAspectCorrection.fittedRect(displayAspect: aspect, in: bounds)
         } else {
@@ -104,13 +113,14 @@ class MPVPlayerPixelBufferView: UIView {
         }
     }
 
-    func setup(errorBinding: Binding<String?>?, isRecordingInProgress: Bool = false, recordingStartTime: Date? = nil, preferKeyframeSeek: Bool = false) {
-        if session.hasActiveSession {
-            isReconnected = true
+    /// - Parameter owner: the `PlayerView` this view belongs to.
+    func setup(_ playback: PlaybackID, owner: UUID, errorBinding: Binding<String?>?, isRecordingInProgress: Bool = false, recordingStartTime: Date? = nil, preferKeyframeSeek: Bool = false) {
+        self.owner = owner
+        isReconnected = session.takeOver(playback, owner: owner)
+        if isReconnected {
+            player = session.player
+            player?.errorBinding = errorBinding
             wireCallbacks()
-            DispatchQueue.main.async { [weak self] in
-                self?.onPlaybackEnded = nil // Don't re-trigger ended on reconnect
-            }
             return
         }
 
@@ -127,7 +137,8 @@ class MPVPlayerPixelBufferView: UIView {
             return
         }
 
-        session.createSession(player: player, bridge: bridge)
+        session.createSession(playback, player: player, bridge: bridge)
+        self.player = player
         wireCallbacks()
     }
 
@@ -137,16 +148,16 @@ class MPVPlayerPixelBufferView: UIView {
         session.bridge?.onReconfig = { [weak self] _, _, _ in
             self?.updateDisplayLayerGeometryOnMain()
         }
-        session.player?.onPositionUpdate = { [weak self] position, duration in
+        player?.onPositionUpdate = { [weak self] position, duration in
             self?.onPositionUpdate?(position, duration)
         }
-        session.player?.onPlaybackEnded = { [weak self] in
+        player?.onPlaybackEnded = { [weak self] in
             self?.onPlaybackEnded?()
         }
-        session.player?.onPlaybackRestarted = { [weak self] in
+        player?.onPlaybackRestarted = { [weak self] in
             self?.onPlaybackRestarted?()
         }
-        session.player?.onVideoInfoUpdate = { [weak self] codec, width, hwdec, audioChannels, dropped, gamma, fps in
+        player?.onVideoInfoUpdate = { [weak self] codec, width, hwdec, audioChannels, dropped, gamma, fps in
             // Safety net in case the aspect wasn't readable yet at reconfig
             // time; this callback can arrive off the main thread.
             self?.updateDisplayLayerGeometryOnMain()
@@ -154,54 +165,58 @@ class MPVPlayerPixelBufferView: UIView {
         }
     }
 
-    func loadURL(_ url: URL) {
-        guard !isReconnected else { return }
-        session.player?.loadURL(url)
-    }
+    func loadURL(_ url: URL) { player?.loadURL(url) }
 
-    func setMuted(_ muted: Bool) { session.player?.setMuted(muted) }
-    var isMuted: Bool { session.player?.isMuted ?? false }
+    func setMuted(_ muted: Bool) { player?.setMuted(muted) }
+    var isMuted: Bool { player?.isMuted ?? false }
 
     func setStreamHeaders(_ headers: [String: String]) {
-        session.player?.setStreamHeaders(headers)
+        player?.setStreamHeaders(headers)
     }
 
-    func play() { session.player?.play() }
-    func pause() { session.player?.pause() }
+    func play() { player?.play() }
+    func pause() { player?.pause() }
 
     func seek(seconds: Int) {
-        session.player?.seek(seconds: seconds)
-        Task { @MainActor in session.bridge?.flush() }
+        player?.seek(seconds: seconds)
+        flushDisplay()
     }
 
     func seekTo(position: Double) {
-        session.player?.seekTo(position: position)
-        Task { @MainActor in session.bridge?.flush() }
+        player?.seekTo(position: position)
+        flushDisplay()
+    }
+
+    private func flushDisplay() {
+        Task { @MainActor in
+            guard ownsSession else { return }
+            session.bridge?.flush()
+        }
     }
 
     func startRecordingMonitor(url: URL) {
-        session.player?.startRecordingMonitor(url: url)
+        player?.startRecordingMonitor(url: url)
     }
 
     func startPositionPolling() {
-        session.player?.startPositionPolling()
+        player?.startPositionPolling()
     }
 
-    func getTrackList() -> [MPVTrack] { session.player?.getTrackList() ?? [] }
-    func setAudioTrack(_ trackId: Int) { session.player?.setAudioTrack(trackId) }
-    func setSubtitleTrack(_ trackId: Int?) { session.player?.setSubtitleTrack(trackId) }
-    func getSubtitleText() -> String? { session.player?.getSubtitleText() }
+    func getTrackList() -> [MPVTrack] { player?.getTrackList() ?? [] }
+    func setAudioTrack(_ trackId: Int) { player?.setAudioTrack(trackId) }
+    func setSubtitleTrack(_ trackId: Int?) { player?.setSubtitleTrack(trackId) }
+    func getSubtitleText() -> String? { player?.getSubtitleText() }
 
     func cleanup() {
-        if session.isPiPActive {
-            session.detachFromView()
-            onPositionUpdate = nil
-            onPlaybackEnded = nil
-            onPlaybackRestarted = nil
-            onVideoInfoUpdate = nil
-            return
+        // Once another view has the session, the player is no longer this
+        // view's to close.
+        if ownsSession {
+            if session.isPiPActive {
+                session.detachFromView()
+            } else {
+                session.teardown()
+            }
         }
-        session.teardown()
         onPositionUpdate = nil
         onPlaybackEnded = nil
         onPlaybackRestarted = nil

@@ -47,8 +47,12 @@ protocol PVRClientProtocol: ObservableObject {
     /// timeshift buffer state when the backend reports it.
     /// Default is a no-op for backends that don't require renewals.
     func renewLiveStream() async throws -> LiveStreamInfo?
-    /// Release any server-side live stream resources. Best-effort; must not throw.
-    func stopLiveStream() async
+    /// Release the server-side resources of the live stream opened at `url`
+    /// (what `liveStreamURL` returned). Does nothing once another stream has been
+    /// opened: that already released this one, and a player that closes after
+    /// the next one started must not take its stream away.
+    /// Best-effort; must not throw.
+    func stopLiveStream(openedAt url: URL) async
     /// True while a server-side live stream handle is open. Callers that
     /// re-authenticate opportunistically must skip it while this holds: a new
     /// session orphans the handle that `/live` was opened under.
@@ -84,7 +88,7 @@ extension PVRClientProtocol {
 
     func renewLiveStream() async throws -> LiveStreamInfo? { nil }
 
-    func stopLiveStream() async {}
+    func stopLiveStream(openedAt url: URL) async {}
 
     var hasActiveLiveStream: Bool { false }
 

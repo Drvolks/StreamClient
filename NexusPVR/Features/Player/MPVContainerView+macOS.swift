@@ -120,6 +120,10 @@ struct MPVContainerView: NSViewControllerRepresentable {
 // MARK: - MPVPlayerPixelBufferNSViewController
 
 final class MPVPlayerPixelBufferNSViewController: NSViewController {
+    /// The controller whose player is running. mpv hands its frames to the
+    /// last bridge attached, so there can only be one.
+    private static weak var active: MPVPlayerPixelBufferNSViewController?
+
     private var player: MPVPlayerCore?
     var networkEventLogger: any NetworkEventLogging = Dependencies.networkEventLogger
     private var bridge: MPVPixelBufferBridge?
@@ -182,6 +186,11 @@ final class MPVPlayerPixelBufferNSViewController: NSViewController {
 
     func setup(errorBinding: Binding<String?>?, isRecordingInProgress: Bool = false, recordingStartTime: Date? = nil, preferKeyframeSeek: Bool = false) {
         guard let bridge else { return }
+        // SwiftUI builds the next player before it takes the previous one
+        // apart. End that one now: a provider that allows one connection would
+        // refuse the second.
+        Self.active?.cleanup()
+        Self.active = self
         bridge.attach()
 
         player = MPVPlayerCore(networkEventLogger: networkEventLogger)

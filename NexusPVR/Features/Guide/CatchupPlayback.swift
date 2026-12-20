@@ -22,12 +22,15 @@ enum CatchupPlayback {
 
     /// Mints a catch-up session for `program` and hands it to the player.
     /// Errors from the mint call (400/403/404/503) are thrown to the caller.
+    /// `fromBeginning` only matters when the programme is already playing in
+    /// picture in picture, where it goes on otherwise.
     static func start(
         program: Program,
         channel: Channel,
         client: PVRClient,
         appState: AppState,
-        guideReturnTime: Date?
+        guideReturnTime: Date?,
+        fromBeginning: Bool
     ) async throws {
         guard let channelUuid = client.channelUUID(forChannelId: channel.id) else {
             throw Failure.unavailableForChannel
@@ -49,7 +52,8 @@ enum CatchupPlayback {
                 programStart: program.startDate,
                 programEnd: program.endDate
             ),
-            catchupGuideReturnTime: guideReturnTime
+            catchupGuideReturnTime: guideReturnTime,
+            fromBeginning: fromBeginning
         )
     }
 }

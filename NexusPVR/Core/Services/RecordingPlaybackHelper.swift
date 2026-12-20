@@ -45,7 +45,8 @@ enum RecordingPlaybackHelper {
             recordingId: recording.id,
             resumePosition: 0,
             isRecordingInProgress: recording.recordingStatus == .recording,
-            recordingStartTime: recording.startDate
+            recordingStartTime: recording.startDate,
+            fromBeginning: true
         )
         NotificationCenter.default.post(name: .recordingsDidChange, object: nil)
         dismiss?()

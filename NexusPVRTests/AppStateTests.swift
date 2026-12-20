@@ -283,6 +283,51 @@ struct AppStateTests {
         #expect(state.currentlyPlayingTitle == "Test")
     }
 
+    // MARK: - currentlyPlayingID
+
+    @Test("Opening something else changes the playback's id, opening it again doesn't")
+    func playbackIDFollowsTheContent() {
+        let state = AppState()
+        let url = URL(string: "http://example.com/stream.ts")!
+        #expect(state.currentlyPlayingID == nil)
+
+        state.playStream(url: url, title: "One", recordingId: 1)
+        let first = state.currentlyPlayingID
+        #expect(first == PlaybackID(.recording(1), openedAt: url))
+
+        // Back from picture in picture, or opened again from a list.
+        state.dismissPlayer()
+        #expect(state.currentlyPlayingID == first)
+        state.playStream(url: url, title: "One", recordingId: 1, resumePosition: 90)
+        #expect(state.currentlyPlayingID == first)
+
+        state.playStream(url: url, title: "Two", recordingId: 2)
+        #expect(state.currentlyPlayingID != first)
+
+        state.stopPlayback()
+        #expect(state.currentlyPlayingID == nil)
+    }
+
+    @Test("Each request to play from the beginning is a new playback")
+    func playingFromBeginningIsANewPlayback() throws {
+        let state = AppState()
+        let url = URL(string: "http://example.com/stream.ts")!
+        state.playStream(url: url, title: "One", recordingId: 1)
+        let first = try #require(state.currentlyPlayingID)
+
+        state.playStream(url: url, title: "One", recordingId: 1, fromBeginning: true)
+        let second = try #require(state.currentlyPlayingID)
+        #expect(second.startsOver(first))
+
+        state.playStream(url: url, title: "One", recordingId: 1, fromBeginning: true)
+        let third = try #require(state.currentlyPlayingID)
+        #expect(third.startsOver(second))
+
+        // Opened again without asking to start over: that one goes on.
+        state.playStream(url: url, title: "One", recordingId: 1, resumePosition: 90)
+        #expect(state.currentlyPlayingID == third)
+    }
+
     // MARK: - showAlert
 
     @Test("showAlert sets alert state")

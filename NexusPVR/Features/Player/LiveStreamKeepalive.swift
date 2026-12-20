@@ -79,6 +79,13 @@ final class LiveStreamKeepalive {
         onInfo = nil
     }
 
+    /// Cancels the loop if it is renewing `key`. A player that goes away once
+    /// another one has started must not stop the other's renewals.
+    func stop(renewing key: URL) {
+        guard isRunning(for: key) else { return }
+        stop()
+    }
+
     /// Cancels the loop. The caller releases the server-side stream separately.
     func stop() {
         task?.cancel()

@@ -15,6 +15,9 @@ import AVFoundation
 struct MPVContainerView: UIViewRepresentable {
     typealias UIViewType = MPVPlayerPixelBufferView
 
+    let playback: PlaybackID
+    /// The `PlayerView` this belongs to — see `ActivePlayerSession.owner`.
+    let owner: UUID
     let url: URL
     @Binding var isPlaying: Bool
     @Binding var errorMessage: String?
@@ -122,10 +125,11 @@ struct MPVContainerView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MPVPlayerPixelBufferView {
         let view = MPVPlayerPixelBufferView(frame: .zero, session: activePlayerSession, networkEventLogger: networkEventLogger)
-        view.setup(errorBinding: $errorMessage, isRecordingInProgress: isRecordingInProgress, recordingStartTime: recordingStartTime, preferKeyframeSeek: preferKeyframeSeek)
+        view.setup(playback, owner: owner, errorBinding: $errorMessage, isRecordingInProgress: isRecordingInProgress, recordingStartTime: recordingStartTime, preferKeyframeSeek: preferKeyframeSeek)
         configureCommonCallbacks(for: view)
         view.setStreamHeaders(streamHeaders)
-        view.loadURL(url)
+        // A player taken over is already playing this.
+        if !view.isReconnected { view.loadURL(url) }
         view.startPositionPolling()
         if isRecordingInProgress {
             view.startRecordingMonitor(url: url)

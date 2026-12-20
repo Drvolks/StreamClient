@@ -46,6 +46,9 @@ final class DispatcherClient: ObservableObject, PVRClientProtocol, VODProviding,
     /// Token of the HLS session the last live URL opened, stopped when
     /// playback ends or another channel opens.
     private var activeHLSToken: String?
+    /// The playlist the player was given for that session — see
+    /// `stopLiveStream(openedAt:)`.
+    private var activeHLSPlaylist: URL?
     /// Copy of the playback positions in the user's app data on the server
     /// (#199), on servers that have the endpoint.
     private(set) lazy var positionSync: DispatcharrPositionSync = {
@@ -148,6 +151,7 @@ final class DispatcherClient: ObservableObject, PVRClientProtocol, VODProviding,
         hlsProbe?.cancel()
         hlsProbe = nil
         activeHLSToken = nil
+        activeHLSPlaylist = nil
         positionSync.reset()
         tvgIdToChannelIds = [:]
         epgDataIdToChannelIds = [:]
@@ -2078,6 +2082,7 @@ final class DispatcherClient: ObservableObject, PVRClientProtocol, VODProviding,
                 return mpegtsURL
             }
             activeHLSToken = token
+            activeHLSPlaylist = playlist
             return playlist
         case .redirect(let location):
             return makeAbsoluteURL(from: location) ?? mpegtsURL
@@ -2136,12 +2141,18 @@ final class DispatcherClient: ObservableObject, PVRClientProtocol, VODProviding,
         throw PVRClientError.sessionExpired
     }
 
+    func stopLiveStream(openedAt url: URL) async {
+        guard url == activeHLSPlaylist else { return }
+        await stopLiveStream()
+    }
+
     /// Stops the HLS session the last live URL opened, so the server frees
     /// the connection now rather than when it notices the player stopped
     /// polling. Best-effort; a 404 means it was already gone.
-    func stopLiveStream() async {
+    private func stopLiveStream() async {
         guard let token = activeHLSToken else { return }
         activeHLSToken = nil
+        activeHLSPlaylist = nil
         guard let url = DispatcharrHLS.sessionURL(baseURL: baseURL, token: token) else { return }
         _ = try? await authenticatedResponse(url, method: "DELETE", expectedStatusCodes: [404])
     }

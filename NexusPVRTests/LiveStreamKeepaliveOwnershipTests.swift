@@ -170,6 +170,21 @@ struct LiveStreamKeepaliveOwnershipTests {
         #expect(!keepalive.isRunning(for: streamA))
     }
 
+    /// A player that goes away after the next one has started.
+    @Test("Stopping one stream's renewals leaves another stream's alone")
+    func stopOnlyItsOwnStream() async {
+        let keepalive = LiveStreamKeepalive()
+        let renewed = Signal()
+        keepalive.start(streamKey: streamB, renew: { renewed.fire(); return nil }, onInfo: { _, _ in })
+        await renewed.wait()
+
+        keepalive.stop(renewing: streamA)
+        #expect(keepalive.isRunning(for: streamB))
+
+        keepalive.stop(renewing: streamB)
+        #expect(!keepalive.isRunning)
+    }
+
     @Test("Renewal cadence stays well under NextPVR's 15s expiry")
     func cadenceIsSafelyUnderExpiry() {
         #expect(LiveStreamKeepalive.interval < .seconds(15))

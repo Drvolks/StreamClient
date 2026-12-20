@@ -1091,7 +1091,8 @@ struct ChannelsView: View {
                         channel: channel,
                         client: client,
                         appState: appState,
-                        guideReturnTime: nil
+                        guideReturnTime: nil,
+                        fromBeginning: true
                     )
                     return
                 }
@@ -1100,7 +1101,7 @@ struct ChannelsView: View {
                 let url = try await appState.preparingStream {
                     try await client.recordingStreamURL(recordingId: recording.id)
                 }
-                appState.playStream(url: url, title: program.name, recordingId: recording.id)
+                appState.playStream(url: url, title: program.name, recordingId: recording.id, fromBeginning: true)
             } catch {
                 streamError = error.localizedDescription
             }

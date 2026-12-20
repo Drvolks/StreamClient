@@ -21,6 +21,9 @@ struct PlayerView: View {
     @EnvironmentObject private var client: PVRClient
     @Environment(\.scenePhase) private var scenePhase
 
+    /// What this view plays. The views presenting it use the same value as its
+    /// `.id`, so opening something else builds another `PlayerView`.
+    let playback: PlaybackID
     let url: URL
     let title: String
     let recordingId: Int?
@@ -49,6 +52,9 @@ struct PlayerView: View {
     private let networkEventLogger: any NetworkEventLogging
     private let liveKeepalive: LiveStreamKeepalive
 
+    /// Tells this view from another one on the same playback — see
+    /// `ActivePlayerSession.owner`.
+    @State private var viewID = UUID()
     @State private var showControls = true
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var isPlaying = true
@@ -156,6 +162,7 @@ struct PlayerView: View {
     #endif
 
     init(
+        playback: PlaybackID,
         url: URL,
         title: String,
         recordingId: Int? = nil,
@@ -170,6 +177,7 @@ struct PlayerView: View {
         networkEventLogger: any NetworkEventLogging = Dependencies.networkEventLogger,
         liveKeepalive: LiveStreamKeepalive = Dependencies.liveStreamKeepalive
     ) {
+        self.playback = playback
         self.url = url
         self.title = title
         self.recordingId = recordingId
@@ -190,6 +198,8 @@ struct PlayerView: View {
             // MPV Video player
             #if os(tvOS)
             MPVContainerView(
+                playback: playback,
+                owner: viewID,
                 url: url,
                 isPlaying: $isPlaying,
                 errorMessage: $errorMessage,
@@ -288,6 +298,8 @@ struct PlayerView: View {
                 .ignoresSafeArea()
             #elseif os(iOS)
             MPVContainerView(
+                playback: playback,
+                owner: viewID,
                 url: url,
                 isPlaying: $isPlaying,
                 errorMessage: $errorMessage,
@@ -635,11 +647,20 @@ struct PlayerView: View {
             UIApplication.shared.isIdleTimerDisabled = true
             #endif
             startLiveKeepalive()
+            pickUpRunningPlayback()
             #if DISPATCHERPVR
             startDispatchProfileRefreshLoop()
             #endif
         }
         .onDisappear {
+            let session = activePlayerSession
+            let departure = PlayerDeparture.resolve(
+                playback: playback,
+                shown: appState.isShowingPlayer ? appState.currentlyPlayingID : nil,
+                running: session.playback,
+                isOwner: session.owner == viewID,
+                isPiPActive: session.isPiPActive
+            )
             // Still "showing" means nothing in the app asked to close the
             // player: the system dismissed it, or the view was replaced.
             logPlayerEvent(appState.isShowingPlayer
@@ -654,34 +675,35 @@ struct PlayerView: View {
             // Always save unconditionally — on tvOS the Menu button may be
             // intercepted by SwiftUI's fullScreenCover dismiss before reaching
             // the MPV view, so the onDismiss callback never fires.
-            savePlaybackPosition()
-            #if os(iOS)
-            let session = activePlayerSession
-            let nativePiPActive = session.isPiPActive || session.dismissingForPiP
-            if nativePiPActive {
+            // Two exceptions: the view that took the player over saves from
+            // here on, and starting the same thing over must not be undone.
+            if departure != .takenOver, appState.currentlyPlayingID?.startsOver(playback) != true {
+                savePlaybackPosition()
+            }
+            switch departure {
+            case .pictureInPicture:
+                #if os(iOS)
+                handOverToPictureInPicture()
+                #endif
                 // Don't stop player — mpv continues feeding PiP, so the server-side
                 // stream and its keepalive have to stay up too. The keepalive is
                 // owned by LiveStreamKeepalive precisely so it survives this view;
                 // just stop routing buffer state into state that's about to die.
                 liveKeepalive.detach()
-            } else {
+            case .takenOver:
+                break
+            case .replaced, .closed:
+                // After a replacement the app state is already the next
+                // playback's, and so are the client's live stream and the
+                // session: the calls below only reach what is this view's own.
                 cleanupAction?()
                 cleanupAction = nil
-                if appState.isShowingPlayer {
+                if departure == .closed, appState.isShowingPlayer {
                     appState.stopPlayback()
                 }
                 endLiveStream()
                 endCatchupSessionIfNeeded()
             }
-            #else
-            cleanupAction?()
-            cleanupAction = nil
-            if appState.isShowingPlayer {
-                appState.stopPlayback()
-            }
-            endLiveStream()
-            endCatchupSessionIfNeeded()
-            #endif
             // Notify recordings list to refresh with updated progress.
             // Delay slightly so the async position save completes first.
             if recordingId != nil {
@@ -695,8 +717,10 @@ struct PlayerView: View {
             NSCursor.setHiddenUntilMouseMoves(false)
             releasePowerAssertion()
             #else
-            // Re-enable screen sleeping
-            UIApplication.shared.isIdleTimerDisabled = false
+            // Re-enable screen sleeping, unless another player has the screen
+            if departure == .closed || departure == .pictureInPicture {
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
             #endif
             #if DISPATCHERPVR
             dispatchProfileRefreshTask?.cancel()
@@ -752,8 +776,12 @@ struct PlayerView: View {
             updatePowerAssertion()
             #endif
         }
-        .onChange(of: client.streamQualityNotice) { _ in
-            adoptQualityNotice()
+        // Reopening the channel already on screen keeps this view. A notice
+        // about another channel is left to the view that will show it.
+        .onChange(of: appState.isPreparingStream) { isPreparing in
+            if !isPreparing, appState.currentlyPlayingID == playback {
+                adoptQualityNotice()
+            }
         }
         .task(id: isPlayerReady) {
             guard isPlayerReady else { return }
@@ -837,6 +865,34 @@ struct PlayerView: View {
                 liveStreamInfoAt = at
             }
         )
+    }
+
+    /// Goes on from where the previous view was when this one took over a
+    /// running player (back from picture in picture). mpv is already in the
+    /// right place, so the saved position must not be sought again, and the
+    /// offsets worked out when the stream opened still hold.
+    private func pickUpRunningPlayback() {
+        let session = activePlayerSession
+        guard session.playback == playback, let state = session.viewState, let player = session.player else { return }
+        startTimeOffset = state.startTimeOffset
+        catchupPlayedOffset = state.catchupPlayedOffset
+        liveTracker = state.liveTracker
+        hasResumed = true
+        isPlayerReady = true
+        if let runningSessionId = state.catchupSessionId {
+            activeCatchupSessionId = runningSessionId
+            if appState.currentlyPlayingCatchupSessionId != runningSessionId {
+                // Opening the programme again minted a session the running
+                // player has no use for.
+                endCatchupSession(appState.currentlyPlayingCatchupSessionId)
+                appState.currentlyPlayingCatchupSessionId = runningSessionId
+            }
+        } else {
+            // Not for catch-up, where asking a busy mpv can block for seconds:
+            // the position timer reports both within half a second.
+            currentPosition = player.getTimePosition()
+            duration = player.shownDuration
+        }
     }
 
     private func resetLiveTimeshiftState() {
@@ -962,18 +1018,14 @@ struct PlayerView: View {
     /// right away instead of after the renewal timeout. Not called while PiP is
     /// still playing.
     private func endLiveStream() {
-        liveKeepalive.stop()
         liveSeekCommitTask?.cancel()
         liveSeekCommitTask = nil
         pendingLiveSeekTarget = nil
         guard isLiveStream else { return }
-        Task { await client.stopLiveStream() }
+        liveKeepalive.stop(renewing: url)
+        Task { [client, url] in await client.stopLiveStream(openedAt: url) }
     }
 
-    /// Best-effort revoke of the catch-up session (#119) minted for this
-    /// playback, freeing the server-side slot immediately instead of
-    /// waiting out the 10-minute idle TTL. Reads the view's own
-    /// `catchupSessionId` rather than `appState`'s, since `appState.stopPlayback()`
     /// Takes the client's fallback notice, shows it, and clears it from the
     /// client so a later channel change reports its own outcome. Auto-hides:
     /// the stream is playing fine, so the banner shouldn't sit over the video.
@@ -1000,13 +1052,25 @@ struct PlayerView: View {
         }
     }
 
+    /// Best-effort revoke of the catch-up session (#119) minted for this
+    /// playback, freeing the server-side slot immediately instead of
+    /// waiting out the 10-minute idle TTL. Reads the view's own
+    /// `catchupSessionId` rather than `appState`'s, since `appState.stopPlayback()`
     /// (called just before this in `.onDisappear`) already clears the
     /// published copy.
     private func endCatchupSessionIfNeeded() {
-        // After a continuation remint (#150) the session feeding the player is
-        // no longer the one this view was created with.
-        guard let sessionId = activeCatchupSessionId ?? catchupSessionId else { return }
+        endCatchupSession(runningCatchupSessionId)
+    }
+
+    /// The session feeding the player: after a continuation remint (#150) it is
+    /// no longer the one this view was created with.
+    private var runningCatchupSessionId: String? {
+        activeCatchupSessionId ?? catchupSessionId
+    }
+
+    private func endCatchupSession(_ sessionId: String?) {
         #if DISPATCHERPVR
+        guard let sessionId else { return }
         Task { [client] in await client.endCatchupSession(sessionId) }
         #endif
     }
@@ -1017,6 +1081,7 @@ struct PlayerView: View {
     /// ahead of us — both get a chance to recover before playback ends.
     /// Writes to this player's playback session in the Event Log.
     private func logPlayerEvent(_ text: String) {
+        guard activePlayerSession.playback == playback else { return }
         activePlayerSession.player?.recordAppEvent(text)
     }
 
@@ -1106,8 +1171,11 @@ struct PlayerView: View {
                     let url = try service.playbackURL(for: session)
                     guard !Task.isCancelled, let reload = reloadURLFunc else { return }
 
-                    let previousSessionId = activeCatchupSessionId ?? catchupSessionId
+                    let previousSessionId = runningCatchupSessionId
                     activeCatchupSessionId = session.sessionId
+                    if appState.currentlyPlayingID == playback {
+                        appState.currentlyPlayingCatchupSessionId = session.sessionId
+                    }
                     // mpv restarts the new file at its own origin, so the part of
                     // the programme already played has to be carried separately —
                     // same shape as the live seek path's LivePositionTracker.
@@ -1176,63 +1244,22 @@ struct PlayerView: View {
         }
     }
 
-    private func savePlaybackPosition() {
-        if let downloadId {
-            // A local file: hand the position to whoever owns the library.
-            let position = currentPosition
-            guard position > 0 else { return }
-            NotificationCenter.default.post(
-                name: .downloadPositionDidChange,
-                object: nil,
-                userInfo: ["downloadId": downloadId, "position": position]
-            )
-            return
-        }
-        if let vodId {
-            // Dispatcharr keeps no VOD position; remember it on this device.
-            var store = VODProgressStore.load()
-            store.record(uuid: vodId, position: Int(currentPosition), duration: Int(duration))
-            store.save()
-            NotificationCenter.default.post(name: .vodProgressDidChange, object: nil)
-            return
-        }
-        guard let recordingId = recordingId else {
-            print("[Player] savePlaybackPosition: no recordingId")
-            return
-        }
-        let position = Int(currentPosition)
-        let dur = duration
-        print("[Player] savePlaybackPosition: id=\(recordingId) pos=\(position) dur=\(Int(dur))")
-        // Don't save if we're at the very beginning
-        guard position > 10 else { return }
-        // If near the end, mark as fully watched instead (but not for in-progress recordings)
-        if !isRecordingInProgress && dur > 0 && Double(position) > dur - 30 {
-            markAsWatched()
-            return
-        }
+    private var positionSaver: PlaybackPositionSaver {
+        PlaybackPositionSaver(
+            content: playback.content,
+            isRecordingInProgress: isRecordingInProgress,
+            setRecordingPosition: { [client] recordingId, seconds in
+                try? await client.setRecordingPosition(recordingId: recordingId, positionSeconds: seconds)
+            }
+        )
+    }
 
-        Task.detached { [client] in
-            try? await client.setRecordingPosition(recordingId: recordingId, positionSeconds: position)
-        }
+    private func savePlaybackPosition() {
+        positionSaver.save(position: currentPosition, duration: duration)
     }
 
     private func markAsWatched() {
-        if let vodId, duration > 0 {
-            var store = VODProgressStore.load()
-            store.record(uuid: vodId, position: Int(duration), duration: Int(duration))
-            store.save()
-            NotificationCenter.default.post(name: .vodProgressDidChange, object: nil)
-            return
-        }
-        guard let recordingId = recordingId else { return }
-        // Set position to full duration to mark as watched
-        let watchedPosition = Int(duration > 0 ? duration : currentPosition)
-        Task.detached { [client] in
-            try? await client.setRecordingPosition(recordingId: recordingId, positionSeconds: watchedPosition)
-            print("[Player] Marked recording \(recordingId) as watched")
-            // Notify recordings list to refresh
-            NotificationCenter.default.post(name: .recordingsDidChange, object: nil)
-        }
+        positionSaver.markAsWatched(position: currentPosition, duration: duration)
     }
 
     private var controlsOverlay: some View {
@@ -1605,14 +1632,46 @@ struct PlayerView: View {
             },
             isPausedQuery: {
                 session.player?.isPaused ?? true
-            },
-            onSessionEnded: { [client, liveKeepalive, appState] in
-                // The PiP window was closed outright, so no PlayerView will run
-                // onDisappear — release the server-side stream here instead of
-                // leaving the tuner held until the renewal loop's next failure.
-                liveKeepalive.stop()
-                Task { await client.stopLiveStream() }
-                appState.stopPlayback()
+            }
+        )
+    }
+
+    /// Leaves the player to the picture-in-picture window. `onEnd` does what
+    /// `onDisappear` does on closing, for when the window is closed or
+    /// something else is opened: no PlayerView is around by then, and what the
+    /// app shows may already be the next playback's.
+    private func handOverToPictureInPicture() {
+        // A skip still waiting to be applied: the place it leads to is part of
+        // what is handed over.
+        if let target = pendingLiveSeekTarget { seekLive(to: target) }
+        activePlayerSession.continueWithoutView(
+            PlayerViewState(
+                startTimeOffset: startTimeOffset,
+                catchupPlayedOffset: catchupPlayedOffset,
+                catchupSessionId: runningCatchupSessionId,
+                liveTracker: liveTracker
+            ),
+            onEnd: { [client, liveKeepalive, appState, playback, url, isLiveStream, positionSaver, runningCatchupSessionId] stoppedAt in
+                BackgroundWork.run("End playback") {
+                    if appState.currentlyPlayingID == playback {
+                        appState.stopPlayback()
+                    }
+                    if isLiveStream {
+                        liveKeepalive.stop(renewing: url)
+                        await client.stopLiveStream(openedAt: url)
+                    }
+                    #if DISPATCHERPVR
+                    if let runningCatchupSessionId {
+                        await client.endCatchupSession(runningCatchupSessionId)
+                    }
+                    #endif
+                    if let stoppedAt {
+                        await positionSaver.save(position: stoppedAt.position, duration: stoppedAt.duration)?.value
+                    }
+                    if case .recording = playback.content {
+                        NotificationCenter.default.post(name: .recordingsDidChange, object: nil)
+                    }
+                }
             }
         )
     }
@@ -1627,7 +1686,9 @@ struct PlayerView: View {
             session.isPiPActive = false
         } else {
             session.isPiPActive = true
-            session.dismissingForPiP = true
+            // Not left to onDisappear alone: when the app goes to the
+            // background right away, this view goes away only once it is back.
+            handOverToPictureInPicture()
             controller.start()
             pipIsActive = true
             appState.dismissPlayer()
@@ -2432,8 +2493,10 @@ struct PlayerView: View {
 
 #if DEBUG
 #Preview {
+    let url = URL(string: "https://example.com/video.mp4")!
     PlayerView(
-        url: URL(string: "https://example.com/video.mp4")!,
+        playback: PlaybackID(.live(channelId: nil), openedAt: url),
+        url: url,
         title: "Sample Video"
     )
     .environmentObject(AppState())

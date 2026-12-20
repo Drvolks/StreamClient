@@ -393,8 +393,9 @@ struct IOSNavigation: View {
                 }
         )
         .fullScreenCover(isPresented: $appState.isShowingPlayer) {
-            if let url = appState.currentlyPlayingURL {
+            if let url = appState.currentlyPlayingURL, let playback = appState.currentlyPlayingID {
                 PlayerView(
+                    playback: playback,
                     url: url,
                     title: appState.currentlyPlayingTitle ?? "",
                     recordingId: appState.currentlyPlayingRecordingId,
@@ -406,6 +407,7 @@ struct IOSNavigation: View {
                     catchupProgram: appState.currentlyPlayingCatchupProgram,
                     vodId: appState.currentlyPlayingVODId
                 )
+                .id(playback)
                 .statusBarHidden()
             }
         }
@@ -1327,8 +1329,9 @@ struct TVOSNavigation: View {
             }
         }
         .fullScreenCover(isPresented: playerCoverBinding) {
-             if let url = appState.currentlyPlayingURL {
+             if let url = appState.currentlyPlayingURL, let playback = appState.currentlyPlayingID {
                 PlayerView(
+                    playback: playback,
                     url: url,
                     title: appState.currentlyPlayingTitle ?? "",
                     recordingId: appState.currentlyPlayingRecordingId,
@@ -1340,6 +1343,7 @@ struct TVOSNavigation: View {
                     catchupProgram: appState.currentlyPlayingCatchupProgram,
                     vodId: appState.currentlyPlayingVODId
                 )
+                .id(playback)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .restoreFromPiP)) { _ in
@@ -2066,9 +2070,10 @@ struct MacOSNavigation: View {
 
     var body: some View {
         Group {
-            if appState.isShowingPlayer, let url = appState.currentlyPlayingURL {
+            if appState.isShowingPlayer, let url = appState.currentlyPlayingURL, let playback = appState.currentlyPlayingID {
                 // Show player taking over the entire window
                 PlayerView(
+                    playback: playback,
                     url: url,
                     title: appState.currentlyPlayingTitle ?? "",
                     recordingId: appState.currentlyPlayingRecordingId,
@@ -2080,6 +2085,7 @@ struct MacOSNavigation: View {
                     catchupProgram: appState.currentlyPlayingCatchupProgram,
                     vodId: appState.currentlyPlayingVODId
                 )
+                .id(playback)
             } else {
                 // Show regular navigation with sidebar
                 NavigationSplitView {

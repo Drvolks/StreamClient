@@ -26,7 +26,9 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
     }
 
     private var mpv: OpaquePointer?
-    private var errorBinding: Binding<String?>?
+    /// Where playback errors are shown. Changes with the player view when one
+    /// takes a running player over; main thread only.
+    var errorBinding: Binding<String?>?
     private var isDestroyed = false
     private var positionTimer: Timer?
     private let eventLoopGroup = DispatchGroup()
@@ -336,6 +338,11 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
     /// The last duration reported to the UI (with 15s margin already applied).
     /// Set by PlayerView via the position timer callback.
     var reportedDuration: Double = 0
+
+    /// The duration as the position timer reports it to the player view.
+    var shownDuration: Double {
+        isRecordingInProgress ? reportedDuration : getDuration()
+    }
 
     func seek(seconds: Int) {
         // Catch-up (#119): mpv_command_string("seek ...") is called directly
@@ -1226,9 +1233,8 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
                     endPlaybackSession(.failed(LogRedactor.redact(detail)))
 
                     // Show error on screen
-                    let errorBinding = self.errorBinding
-                    DispatchQueue.main.async {
-                        errorBinding?.wrappedValue = detail
+                    DispatchQueue.main.async { [weak self] in
+                        self?.errorBinding?.wrappedValue = detail
                     }
                     lastPlaybackError = nil
                 }

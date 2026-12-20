@@ -438,7 +438,7 @@ struct ProgramDetailView: View {
     @ViewBuilder
     private func watchCatchupButton(prominent: Bool) -> some View {
         let button = Button {
-            watchCatchup()
+            watchCatchup(fromBeginning: false)
         } label: {
             HStack {
                 if isStartingCatchup {
@@ -604,7 +604,7 @@ struct ProgramDetailView: View {
                 // "Watch from Beginning" button just above.
                 if catchupFromStartAvailable, completedRecording == nil, inProgressRecording == nil {
                     Button {
-                        watchCatchup()
+                        watchCatchup(fromBeginning: true)
                     } label: {
                         HStack {
                             if isStartingCatchup {
@@ -836,7 +836,8 @@ struct ProgramDetailView: View {
                     recordingId: recording.id,
                     resumePosition: 0,
                     isRecordingInProgress: true,
-                    recordingStartTime: recording.startDate
+                    recordingStartTime: recording.startDate,
+                    fromBeginning: true
                 )
                 dismiss()
             } catch {
@@ -849,7 +850,7 @@ struct ProgramDetailView: View {
     /// Mints a catch-up session for `program` and starts playback (#119).
     /// Errors (400/403/404/503 from the mint call) surface through the same
     /// `scheduleError` alert the recording actions use.
-    private func watchCatchup() {
+    private func watchCatchup(fromBeginning: Bool) {
         isStartingCatchup = true
         Task {
             defer { isStartingCatchup = false }
@@ -859,7 +860,8 @@ struct ProgramDetailView: View {
                     channel: channel,
                     client: client,
                     appState: appState,
-                    guideReturnTime: catchupGuideReturnTime
+                    guideReturnTime: catchupGuideReturnTime,
+                    fromBeginning: fromBeginning
                 )
                 dismiss()
             } catch {

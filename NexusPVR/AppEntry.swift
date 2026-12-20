@@ -179,6 +179,11 @@ struct PVRApp: App {
                 .onOpenURL { url in
                     handleDeepLink(url)
                 }
+                #if os(macOS)
+                // A link goes to the window already open. Otherwise each one
+                // opens another window, with a player of its own.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                #endif
                 .onChange(of: scenePhase) { _, newPhase in
                     #if DISPATCHERPVR
                     syncPlaybackPositions(for: newPhase)

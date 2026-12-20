@@ -516,7 +516,13 @@ struct VODDetailView: View {
             // The demo clip is shorter than the positions the demo library
             // pretends to have saved.
             let resume = fromBeginning || client.config.isDemoMode ? nil : viewModel.resumePosition(for: playable.uuid)
-            appState.playStream(url: url, title: playable.title, resumePosition: resume, vodId: playable.uuid)
+            appState.playStream(
+                url: url,
+                title: playable.title,
+                resumePosition: resume,
+                vodId: playable.uuid,
+                fromBeginning: fromBeginning
+            )
         } catch {
             playError = error.localizedDescription
         }

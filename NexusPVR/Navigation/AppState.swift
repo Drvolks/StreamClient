@@ -56,6 +56,13 @@ final class AppState: ObservableObject {
     @Published var showingRecordingsSeriesList = false
     var recordingsHasActive: Bool { activeRecordingCount > 0 }
     var hasSelectedRecordingsSeries: Bool { !selectedRecordingsSeriesName.isEmpty }
+    /// The playback `currentlyPlaying…` describes, in the player or in picture
+    /// in picture; nil when nothing plays. A change of id is what makes the
+    /// navigation views build a new player.
+    @Published private(set) var currentlyPlayingID: PlaybackID?
+    /// How many times something was played from its beginning on purpose — see
+    /// `PlaybackID.restarts`.
+    private var playbackRestarts = 0
     @Published var currentlyPlayingURL: URL?
     @Published var currentlyPlayingTitle: String?
     @Published var currentlyPlayingRecordingId: Int?
@@ -674,6 +681,9 @@ final class AppState: ObservableObject {
         return try await work()
     }
 
+    /// Shows the player on `url`. What was playing ends, unless it is the same
+    /// thing (`PlaybackID`): that one goes on where it is, back from picture in
+    /// picture if it was there. `fromBeginning` starts it over instead.
     func playStream(
         url: URL,
         title: String,
@@ -687,7 +697,8 @@ final class AppState: ObservableObject {
         catchupSessionId: String? = nil,
         catchupProgram: CatchupProgramContext? = nil,
         catchupGuideReturnTime: Date? = nil,
-        vodId: String? = nil
+        vodId: String? = nil,
+        fromBeginning: Bool = false
     ) {
         #if DEBUG
         let effectiveURL: URL
@@ -702,6 +713,18 @@ final class AppState: ObservableObject {
         #else
         let effectiveURL = url
         #endif
+        if fromBeginning { playbackRestarts += 1 }
+        currentlyPlayingID = PlaybackID(
+            PlaybackContent(
+                downloadId: downloadId,
+                vodId: vodId,
+                recordingId: recordingId,
+                catchupProgram: catchupProgram,
+                channelId: channelId
+            ),
+            openedAt: effectiveURL,
+            restarts: playbackRestarts
+        )
         currentlyPlayingURL = effectiveURL
         // Callers pass raw EPG titles; drop the ᴺᵉʷ / ᴸᶦᵛᵉ markers for display.
         currentlyPlayingTitle = EPGTitleMarkers.clean(title)
@@ -736,6 +759,7 @@ final class AppState: ObservableObject {
 
     func stopPlayback() {
         isShowingPlayer = false
+        currentlyPlayingID = nil
         currentlyPlayingURL = nil
         currentlyPlayingTitle = nil
         currentlyPlayingDownloadId = nil

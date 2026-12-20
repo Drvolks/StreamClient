@@ -23,4 +23,8 @@ nonisolated extension Notification.Name {
     /// merged in from elsewhere), so `DispatcharrPositionSync` sends it to the
     /// server (#199).
     static let playbackPositionSaved = Notification.Name("playbackPositionSaved")
+    /// Posted by the client right before it stops a live stream on the server
+    /// to open another, while a picture-in-picture window may still be playing
+    /// it. object: the `URL` the stream was opened at.
+    static let liveStreamWillStop = Notification.Name("liveStreamWillStop")
 }

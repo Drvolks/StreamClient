@@ -1979,7 +1979,7 @@ struct GuideView: View {
                                         try await client.recordingStreamURL(recordingId: recId)
 
                                     }
-                                    appState.playStream(url: url, title: program.name, recordingId: recId)
+                                    appState.playStream(url: url, title: program.name, recordingId: recId, fromBeginning: true)
                                 } catch {
                                     streamError = error.localizedDescription
                                 }

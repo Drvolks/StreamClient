@@ -149,7 +149,8 @@ struct DownloadsView: View {
             url: url,
             title: item.displayTitle,
             downloadId: item.id,
-            resumePosition: fromStart ? nil : item.resumeSeconds
+            resumePosition: fromStart ? nil : item.resumeSeconds,
+            fromBeginning: fromStart
         )
     }
 
