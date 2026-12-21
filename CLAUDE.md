@@ -246,7 +246,9 @@ Elle remplace T3Mac et le MCP `macbuild`, retirés : ne t'appuie plus sur eux.
   `sandbox-exec: sandbox_apply: Operation not permitted`. Pour SwiftPM seul : `swift build --disable-sandbox`.
 - `Configs/Secret.xcconfig` (hors git) n'est pas dans les worktrees : le copier depuis le checkout principal
   (`/Users/jfdufour/Safehouse-t3/t3/projects/StreamClient/Configs/Secret.xcconfig`) vers `Configs/Secret.xcconfig`
-  avant de compiler, et le garder hors de git.
+  avant de compiler, et le garder hors de git. Sur ce Mac, l'original est toujours
+  `/Users/jfdufour/Safehouse-t3/t3/userdata/attachments/78354322-8f47-4f95-a69e-65cfa81b4e0f-706bdb57-ca31-4626-be3a-8c7353166a2b-xcconfig.xcconfig` :
+  s'il manque aussi dans le checkout principal, copie-le depuis là.
 - MPVKit (`gitea@gitea.drvolks.dev:drvolks/MPVKit.git`) est résolu en SSH.
 - Quand un changement touche du code `#if DISPATCHERPVR` ou propre à NextPVR, compile et teste le scheme concerné, les deux
   pour du code commun. Quand l'interface change, teste sur iPhone et sur iPad. tvOS se compile aussi en local
