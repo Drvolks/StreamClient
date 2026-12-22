@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI
 import Libmpv
 import QuartzCore
+import os
 #if os(macOS)
 import AppKit
 import IOKit.pwr_mgt
@@ -103,6 +104,12 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
     /// Last "paused-for-cache" value written to the session, to log changes only.
     private var lastPausedForCache = false
 
+    /// Counted on the event loop, read by `videoStats()`.
+    private let streamHealth = OSAllocatedUnfairLock(initialState: StreamHealth())
+    /// Where `videoStats()` reads mpv. Never on the main thread: a reading can
+    /// wait for mpv's core, and the display layer gets its frames there.
+    private let videoStatsQueue = DispatchQueue(label: "MPVPlayerCore.videoStats", qos: .utility)
+
     // Performance stats accumulation
     private var fpsSamples: [Double] = []
     private var bitrateSamples: [Double] = []
@@ -123,6 +130,9 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
 
         recordPlayback(.event, "Player closed by the app")
         endPlaybackSession(.ended("Closed"))
+
+        // Let a reading in progress finish; later ones see `isDestroyed`.
+        videoStatsQueue.sync {}
 
         savePlayerStats()
         stopPositionPolling()
@@ -608,6 +618,39 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
         return (codec, width, height, hwdec, audioChannels, droppedFrames, gamma, fps)
     }
 
+    /// mpv's side of the Video panel; nil until a video is playing.
+    func videoStats() async -> VideoStats? {
+        await withCheckedContinuation { continuation in
+            videoStatsQueue.async { [self] in
+                continuation.resume(returning: readVideoStats())
+            }
+        }
+    }
+
+    private func readVideoStats() -> VideoStats? {
+        guard !isDestroyed, let codec = stringProperty("video-codec") else { return nil }
+        var stats = VideoStats()
+        stats.codec = codec
+        stats.width = doubleProperty("width").map { Int($0) }
+        stats.height = doubleProperty("height").map { Int($0) }
+        // Frames decoded in hardware have their real format in "hw-pixelformat".
+        stats.pixelFormat = stringProperty("video-params/hw-pixelformat") ?? stringProperty("video-params/pixelformat")
+        stats.primaries = stringProperty("video-params/primaries")
+        stats.gamma = stringProperty("video-params/gamma")
+        stats.isInterlaced = stringProperty("video-frame-info/interlaced") == "yes"
+        stats.isDeinterlacing = stringProperty("deinterlace-active") == "yes"
+        stats.containerFps = doubleProperty("container-fps").flatMap { $0 > 0 ? $0 : nil }
+        stats.timestampFps = doubleProperty("estimated-vf-fps").flatMap { $0 > 0 ? $0 : nil }
+        stats.bitrate = doubleProperty("video-bitrate")
+        stats.hwdec = stringProperty("hwdec-current")
+        stats.droppedFrames = Int64(doubleProperty("frame-drop-count") ?? 0)
+        stats.isPaused = stringProperty("pause") == "yes" || stringProperty("paused-for-cache") == "yes"
+        stats.avSync = doubleProperty("avsync")
+        stats.bufferedSeconds = doubleProperty("demuxer-cache-duration")
+        stats.health = streamHealth.withLock { $0 }
+        return stats
+    }
+
     func getTrackList() -> [MPVTrack] {
         guard let mpv = mpv else { return [] }
 
@@ -1081,6 +1124,13 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
         return value.isEmpty ? nil : value
     }
 
+    private func doubleProperty(_ name: String) -> Double? {
+        guard let mpv else { return nil }
+        var value: Double = 0
+        guard mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) >= 0, value.isFinite else { return nil }
+        return value
+    }
+
     private func handleEvent(_ event: mpv_event) {
         switch event.event_id {
         case MPV_EVENT_LOG_MESSAGE:
@@ -1089,6 +1139,7 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
                 let logText = String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines)
                 let level = msg.level.map { String(cString: $0) } ?? "info"
                 let prefix = msg.prefix.map { String(cString: $0) } ?? "mpv"
+                streamHealth.withLock { $0.logged(level: level, prefix: prefix, text: logText) }
                 if Self.belongsInPlaybackLog(logText) {
                     recordPlayback(PlaybackLogLevel(mpvLevel: level), "[\(prefix)] \(logText)")
                 }
@@ -1162,6 +1213,10 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
         case MPV_EVENT_START_FILE:
             print("MPV: Starting file")
             recordPlayback(.event, "Opening stream")
+            streamHealth.withLock { $0.streamOpened() }
+
+        case MPV_EVENT_SEEK:
+            streamHealth.withLock { $0.seekStarted() }
 
         case MPV_EVENT_FILE_LOADED:
             print("MPV: File loaded successfully")
@@ -1171,6 +1226,7 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
         case MPV_EVENT_PLAYBACK_RESTART:
             print("MPV: Playback started/restarted")
             recordPlayback(.event, "Playback started")
+            streamHealth.withLock { $0.playbackStarted() }
             let info = getVideoInfo()
             DispatchQueue.main.async { [weak self] in
                 self?.onVideoInfoUpdate?(info.codec, info.height, info.hwdec, info.audioChannels, info.droppedFrames, info.gamma, info.fps)
@@ -1249,6 +1305,7 @@ nonisolated class MPVPlayerCore: NSObject, @unchecked Sendable {
                     let buffering = flag != 0
                     if buffering != lastPausedForCache {
                         lastPausedForCache = buffering
+                        if buffering { streamHealth.withLock { $0.bufferingStarted() } }
                         recordPlayback(.event, buffering ? "Buffering (cache empty)" : "Buffering finished")
                     }
                     return
