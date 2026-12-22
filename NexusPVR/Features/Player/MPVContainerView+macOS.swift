@@ -39,6 +39,7 @@ struct MPVContainerView: NSViewControllerRepresentable {
     var onPlaybackEnded: (() -> Void)?
     var onPlaybackRestarted: (() -> Void)?
     var onVideoInfoUpdate: ((String?, Int?, String?, String?, Int64, String?, Double) -> Void)?
+    @Binding var videoStatsFunc: (() async -> VideoStats?)?
     @Binding var getTrackListFunc: (() -> [MPVTrack])?
     @Binding var setAudioTrackFunc: ((Int) -> Void)?
     @Binding var setSubtitleTrackFunc: ((Int?) -> Void)?
@@ -85,6 +86,7 @@ struct MPVContainerView: NSViewControllerRepresentable {
             self.reloadURL = { newURL in
                 controller.loadURL(newURL)
             }
+            self.videoStatsFunc = { await controller.videoStats() }
             self.getTrackListFunc = { controller.getTrackList() }
             self.setAudioTrackFunc = { controller.setAudioTrack($0) }
             self.setSubtitleTrackFunc = { controller.setSubtitleTrack($0) }
@@ -127,6 +129,7 @@ final class MPVPlayerPixelBufferNSViewController: NSViewController {
     private var player: MPVPlayerCore?
     var networkEventLogger: any NetworkEventLogging = Dependencies.networkEventLogger
     private var bridge: MPVPixelBufferBridge?
+    private let displayMeter = DisplayMeter()
     var onPositionUpdate: ((Double, Double) -> Void)?
     var onPlaybackEnded: (() -> Void)?
     var onPlaybackRestarted: (() -> Void)?
@@ -232,6 +235,11 @@ final class MPVPlayerPixelBufferNSViewController: NSViewController {
     }
 
     func startPositionPolling() { player?.startPositionPolling() }
+
+    func videoStats() async -> VideoStats? {
+        guard let layer = bridge?.displayLayer, let stats = await player?.videoStats() else { return nil }
+        return await displayMeter.measure(stats, layer: layer)
+    }
 
     func getTrackList() -> [MPVTrack] { player?.getTrackList() ?? [] }
     func setAudioTrack(_ trackId: Int) { player?.setAudioTrack(trackId) }

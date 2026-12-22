@@ -58,6 +58,7 @@ struct MPVContainerView: UIViewRepresentable {
     var onOpenSettings: (() -> Void)?
     var onVideoInfoUpdate: ((String?, Int?, String?, String?, Int64, String?, Double) -> Void)?
     @Binding var cleanupAction: (() -> Void)?
+    @Binding var videoStatsFunc: (() async -> VideoStats?)?
     @Binding var getTrackListFunc: (() -> [MPVTrack])?
     @Binding var setAudioTrackFunc: ((Int) -> Void)?
     @Binding var setSubtitleTrackFunc: ((Int?) -> Void)?
@@ -116,6 +117,7 @@ struct MPVContainerView: UIViewRepresentable {
             self.reloadURL = { newURL in
                 view.loadURL(newURL)
             }
+            self.videoStatsFunc = { await view.videoStats() }
             self.getTrackListFunc = { view.getTrackList() }
             self.setAudioTrackFunc = { view.setAudioTrack($0) }
             self.setSubtitleTrackFunc = { view.setSubtitleTrack($0) }

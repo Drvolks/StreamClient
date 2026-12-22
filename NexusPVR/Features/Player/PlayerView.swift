@@ -77,15 +77,12 @@ struct PlayerView: View {
     @State private var hasResumed = false
     @State private var isPlayerReady = false
     @State private var startTimeOffset: Double = 0
-    @State private var videoCodec: String?
     @State private var videoHeight: Int?
-    @State private var hwDecoder: String?
     @State private var audioChannelLayout: String?
-    @State private var droppedFrames: Int64 = 0
-    @State private var videoGamma: String?
     @State private var showSettingsPanel = false
     @State private var settingsTab: StreamSettingsTab = .video
     @State private var trackList: [MPVTrack] = []
+    @State private var videoStatsFunc: (() async -> VideoStats?)?
     @State private var getTrackListFunc: (() -> [MPVTrack])?
     @State private var setAudioTrackFunc: ((Int) -> Void)?
     @State private var setSubtitleTrackFunc: ((Int?) -> Void)?
@@ -269,18 +266,15 @@ struct PlayerView: View {
                         tvFocusedTrackIndex = -1
                     }
                 },
-                onVideoInfoUpdate: { codec, height, hwdec, audioChannels, dropped, gamma, fps in
-                    videoCodec = codec
+                onVideoInfoUpdate: { _, height, _, audioChannels, _, gamma, fps in
                     videoHeight = height
-                    hwDecoder = hwdec
                     audioChannelLayout = audioChannels
-                    droppedFrames = dropped
-                    videoGamma = gamma
                     #if os(tvOS)
                     updateDisplayCriteriaIfNeeded(gamma: gamma, fps: fps)
                     #endif
                 },
                 cleanupAction: $cleanupAction,
+                videoStatsFunc: $videoStatsFunc,
                 getTrackListFunc: $getTrackListFunc,
                 setAudioTrackFunc: $setAudioTrackFunc,
                 setSubtitleTrackFunc: $setSubtitleTrackFunc,
@@ -323,19 +317,16 @@ struct PlayerView: View {
                 onPlaybackRestarted: {
                     endCatchupSeekIndicator()
                 },
-                onVideoInfoUpdate: { codec, height, hwdec, audioChannels, dropped, gamma, fps in
-                    videoCodec = codec
+                onVideoInfoUpdate: { _, height, _, audioChannels, _, gamma, fps in
                     videoHeight = height
-                    hwDecoder = hwdec
                     audioChannelLayout = audioChannels
-                    droppedFrames = dropped
-                    videoGamma = gamma
                     #if os(tvOS)
                     updateDisplayCriteriaIfNeeded(gamma: gamma, fps: fps)
                     #endif
                 },
                 cleanupAction: $cleanupAction,
                 pixelBufferViewRef: $pixelBufferView,
+                videoStatsFunc: $videoStatsFunc,
                 getTrackListFunc: $getTrackListFunc,
                 setAudioTrackFunc: $setAudioTrackFunc,
                 setSubtitleTrackFunc: $setSubtitleTrackFunc,
@@ -377,17 +368,14 @@ struct PlayerView: View {
                 onPlaybackRestarted: {
                     endCatchupSeekIndicator()
                 },
-                onVideoInfoUpdate: { codec, height, hwdec, audioChannels, dropped, gamma, fps in
-                    videoCodec = codec
+                onVideoInfoUpdate: { _, height, _, audioChannels, _, gamma, fps in
                     videoHeight = height
-                    hwDecoder = hwdec
                     audioChannelLayout = audioChannels
-                    droppedFrames = dropped
-                    videoGamma = gamma
                     #if os(tvOS)
                     updateDisplayCriteriaIfNeeded(gamma: gamma, fps: fps)
                     #endif
                 },
+                videoStatsFunc: $videoStatsFunc,
                 getTrackListFunc: $getTrackListFunc,
                 setAudioTrackFunc: $setAudioTrackFunc,
                 setSubtitleTrackFunc: $setSubtitleTrackFunc,
@@ -1831,7 +1819,7 @@ struct PlayerView: View {
 
     private var panelWidth: CGFloat {
         #if os(tvOS)
-        return 400
+        return 480
         #elseif os(macOS)
         return 340
         #else
@@ -1928,6 +1916,8 @@ struct PlayerView: View {
         scheduleHideControls()
     }
 
+    private static let panelTopID = "player-panel-top"
+
     private var streamSettingsPanel: some View {
         HStack(spacing: 0) {
             #if !os(tvOS)
@@ -1948,18 +1938,35 @@ struct PlayerView: View {
                     .background(Color.white.opacity(0.2))
 
                 // Tab content
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.spacingSM) {
-                        switch settingsTab {
-                        case .video:
-                            videoTabContent
-                        case .audio:
-                            audioTabContent
-                        case .subtitles:
-                            subtitlesTabContent
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Theme.spacingSM) {
+                            switch settingsTab {
+                            case .video:
+                                videoTabContent
+                            case .audio:
+                                audioTabContent
+                            case .subtitles:
+                                subtitlesTabContent
+                            }
+                        }
+                        .padding(Theme.spacingMD)
+                        .id(Self.panelTopID)
+                    }
+                    #if os(tvOS)
+                    // The remote moves an index, not the focus, so nothing else
+                    // brings the chapters below the statistics into view.
+                    .onChange(of: tvFocusedTrackIndex) { index in
+                        guard settingsTab == .video else { return }
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            if index < 0 {
+                                proxy.scrollTo(Self.panelTopID, anchor: .top)
+                            } else {
+                                proxy.scrollTo(index, anchor: .center)
+                            }
                         }
                     }
-                    .padding(Theme.spacingMD)
+                    #endif
                 }
             }
             .frame(width: panelWidth)
@@ -1999,28 +2006,11 @@ struct PlayerView: View {
 
     private var videoTabContent: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let height = videoHeight {
-                videoInfoRow("Resolution", resolutionLabel(height: height))
-            }
-            if let codec = videoCodec {
-                videoInfoRow("Video", formatCodecName(codec))
-            }
-            if let hw = hwDecoder, !hw.isEmpty, hw != "no" {
-                videoInfoRow("HW Decode", hw)
-            } else {
-                videoInfoRow("HW Decode", "No")
-            }
-            if let gamma = videoGamma, !gamma.isEmpty {
-                videoInfoRow("HDR", hdrLabel(gamma))
-            }
             #if DISPATCHERPVR
-            if let profile = dispatchProfileBadge {
-                videoInfoRow("Profile", profile)
-            }
+            VideoStatsSection(profile: dispatchProfileBadge, load: videoStatsFunc)
+            #else
+            VideoStatsSection(profile: nil, load: videoStatsFunc)
             #endif
-            if droppedFrames > 0 {
-                videoInfoRow("Dropped", "\(droppedFrames)")
-            }
 
             if !isLiveStream && duration > 0 {
                 Divider()
@@ -2049,6 +2039,7 @@ struct PlayerView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.bottom, 4)
+                    .id(0)
                 }
 
                 Text(isRecordingInProgress ? "Recorded Chapters" : "Chapters")
@@ -2082,6 +2073,7 @@ struct PlayerView: View {
                         .cornerRadius(Theme.cornerRadiusSM)
                     }
                     .buttonStyle(.plain)
+                    .id(focusIdx)
                 }
             }
         }
@@ -2227,42 +2219,6 @@ struct PlayerView: View {
         .buttonStyle(.plain)
     }
 
-    private func hdrLabel(_ gamma: String) -> String {
-        switch gamma.lowercased() {
-        case "pq", "smpte-st2084", "smpte2084": return "HDR10 (PQ)"
-        case "hlg", "arib-std-b67": return "HLG"
-        case "bt.1886": return "SDR (BT.1886)"
-        case "srgb": return "SDR (sRGB)"
-        default: return gamma
-        }
-    }
-
-    private func videoInfoRow(_ label: String, _ value: String) -> some View {
-        #if os(tvOS)
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.body)
-                .foregroundStyle(.gray)
-            Text(value)
-                .font(.headline)
-                .fontWeight(.medium)
-                .foregroundStyle(.white)
-        }
-        .padding(.vertical, 4)
-        #else
-        HStack {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.gray)
-                .frame(width: 70, alignment: .leading)
-            Text(value)
-                .font(.caption2)
-                .fontWeight(.medium)
-                .foregroundStyle(.white)
-        }
-        #endif
-    }
-
     private var headerTitle: String {
         return title
     }
@@ -2362,24 +2318,6 @@ struct PlayerView: View {
     #endif
 
 
-
-    private func resolutionLabel(height: Int) -> String {
-        if height >= 2160 { return "4K" }
-        if height >= 1440 { return "1440p" }
-        if height >= 1080 { return "1080p" }
-        if height >= 720 { return "720p" }
-        if height >= 480 { return "480p" }
-        return "\(height)p"
-    }
-
-    private func formatCodecName(_ codec: String) -> String {
-        let lower = codec.lowercased()
-        if lower.contains("h264") || lower.contains("avc") { return "H.264" }
-        if lower.contains("hevc") || lower.contains("h265") { return "HEVC" }
-        if lower.contains("vp9") { return "VP9" }
-        if lower.contains("av1") || lower.contains("av01") { return "AV1" }
-        return codec.uppercased()
-    }
 
     #if os(macOS)
     /// Takes whatever assertion the current playback state calls for, swapping the

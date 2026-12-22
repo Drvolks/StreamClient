@@ -19,6 +19,7 @@ class MPVPlayerPixelBufferView: UIView {
     /// already be playing something else while this view is being removed.
     private weak var player: MPVPlayerCore?
     private var owner: UUID?
+    private let displayMeter = DisplayMeter()
     /// Whether the session's player and display layer are still this view's.
     private var ownsSession: Bool { owner != nil && session.owner == owner }
     var isPaused: Bool { player?.isPaused ?? true }
@@ -200,6 +201,11 @@ class MPVPlayerPixelBufferView: UIView {
 
     func startPositionPolling() {
         player?.startPositionPolling()
+    }
+
+    func videoStats() async -> VideoStats? {
+        guard ownsSession, let stats = await player?.videoStats() else { return nil }
+        return await displayMeter.measure(stats, layer: session.displayLayer)
     }
 
     func getTrackList() -> [MPVTrack] { player?.getTrackList() ?? [] }
