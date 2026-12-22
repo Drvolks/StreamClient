@@ -21,6 +21,10 @@
 #     ASC_KEY_ID       - API Key ID
 #     ASC_ISSUER_ID    - Issuer ID
 #     ASC_KEY_PATH     - Path to AuthKey_XXXX.p8 file
+#
+# Inside the Safehouse sandbox (T3 on the Mac Studio): signing identities come
+# from the agents' keychain, the ASC_* variables from the environment, and
+# altool finds the key through API_PRIVATE_KEYS_DIR (set below from ASC_KEY_PATH).
 
 set -e
 
@@ -87,6 +91,15 @@ KEY_ID="${ASC_KEY_ID:?Set ASC_KEY_ID environment variable}"
 ISSUER_ID="${ASC_ISSUER_ID:?Set ASC_ISSUER_ID environment variable}"
 KEY_PATH="${ASC_KEY_PATH:?Set ASC_KEY_PATH environment variable}"
 
+# altool looks the key up by name (AuthKey_<id>.p8) in ./private_keys,
+# ~/private_keys, ~/.private_keys, ~/.appstoreconnect/private_keys or
+# $API_PRIVATE_KEYS_DIR. Inside the sandbox only the key's own folder is readable.
+export API_PRIVATE_KEYS_DIR="$(cd "$(dirname "$KEY_PATH")" && pwd)"
+if [ ! -f "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8" ]; then
+  echo "ERROR: altool needs the key as $API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8 (ASC_KEY_PATH=$KEY_PATH)." >&2
+  exit 1
+fi
+
 ARCHIVE_DIR=~/Library/Developer/Xcode/Archives/$(date +%Y-%m-%d)
 EXPORT_DIR=/tmp/NexusPVR-export
 PROJECT=NexusPVR.xcodeproj
@@ -97,6 +110,12 @@ AUTH_FLAGS=(-allowProvisioningUpdates \
   -authenticationKeyPath "$KEY_PATH" \
   -authenticationKeyID "$KEY_ID" \
   -authenticationKeyIssuerID "$ISSUER_ID")
+
+# SwiftPM sandboxes manifests and plugins with sandbox-exec, which can't nest
+# inside the Safehouse sandbox ("sandbox_apply: Operation not permitted").
+# Pass these to every xcodebuild that resolves packages; harmless elsewhere.
+SPM_NO_SANDBOX=(-IDEPackageSupportDisableManifestSandbox=1 \
+  -IDEPackageSupportDisablePluginExecutionSandbox=1)
 
 EXPORT_RETRY_MAX_ATTEMPTS="${EXPORT_RETRY_MAX_ATTEMPTS:-4}"
 EXPORT_RETRY_BASE_DELAY_SECONDS="${EXPORT_RETRY_BASE_DELAY_SECONDS:-15}"
@@ -148,6 +167,7 @@ for SCHEME in "${SCHEMES[@]}"; do
     xcodebuild archive -project "$PROJECT" -scheme "$SCHEME" \
       -destination "generic/platform=$PLATFORM" \
       -archivePath "$ARCHIVE_DIR/$SCHEME-$PLATFORM.xcarchive" \
+      "${SPM_NO_SANDBOX[@]}" \
       "${AUTH_FLAGS[@]}"
   done
 done

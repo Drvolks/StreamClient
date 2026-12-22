@@ -236,63 +236,95 @@ L'app est à la racine du dépôt (`NexusPVR.xcodeproj`, schemes `Dispatcharr` e
 plus tvOS et macOS). Pas de paquet Swift local : les tests sont ceux des cibles `NexusPVRTests` (Swift Testing)
 et `NexusPVRUITests` (XCUITest, en mode démo), communes aux deux schemes, sur un simulateur.
 
-**D'abord : Xcode est-il sur cette machine ?** Vérifie avec `xcodebuild -version` (ou `xcode-select -p`).
+Les builds se font en local, sur l'instance T3 du Mac Studio, où les agents tournent dans le sandbox Safehouse.
+Elle remplace T3Mac et le MCP `macbuild`, retirés : ne t'appuie plus sur eux.
 
-- **Oui (un Mac avec Xcode)** : travaille en local avec XcodeBuildMCP (voir plus bas), n'utilise pas le MCP `macbuild`.
-- **Non (t3code, Linux)** : utilise le MCP `macbuild`, qui compile et teste sur le Mac Studio.
-  N'essaie pas d'installer Xcode ni de lancer `xcodebuild` ici.
+### Builds dans le sandbox
 
-### Avec le MCP `macbuild`
-Deux projets côté Mac, un par scheme : `dispatcharr` (scheme `Dispatcharr`) et `nextpvr`
-(scheme `NextPVR`). Vérifie avec `list_projects` ; quand un changement touche du code `#if DISPATCHERPVR`
-ou propre à NextPVR, teste le projet concerné, et les deux pour du code commun.
+- Passer `-IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1` à **chaque**
+  `xcodebuild` qui résout des paquets Swift (build, test, archive, `-resolvePackageDependencies`). Sinon :
+  `sandbox-exec: sandbox_apply: Operation not permitted`. Pour SwiftPM seul : `swift build --disable-sandbox`.
+- `Configs/Secret.xcconfig` (hors git) n'est pas dans les worktrees : le copier depuis le checkout principal
+  (`/Users/jfdufour/Safehouse-t3/t3/projects/StreamClient/Configs/Secret.xcconfig`) vers `Configs/Secret.xcconfig`
+  avant de compiler, et le garder hors de git. Sur ce Mac, l'original est toujours
+  `/Users/jfdufour/Safehouse-t3/t3/userdata/attachments/78354322-8f47-4f95-a69e-65cfa81b4e0f-706bdb57-ca31-4626-be3a-8c7353166a2b-xcconfig.xcconfig` :
+  s'il manque aussi dans le checkout principal, copie-le depuis là.
+- MPVKit (`gitea@gitea.drvolks.dev:drvolks/MPVKit.git`) est résolu en SSH.
+- Quand un changement touche du code `#if DISPATCHERPVR` ou propre à NextPVR, compile et teste le scheme concerné, les deux
+  pour du code commun. Quand l'interface change, teste sur iPhone et sur iPad. tvOS se compile aussi en local
+  (`-destination 'generic/platform=tvOS'`) : compile-le quand un changement touche `#if os(tvOS)`.
 
-1. **Commite d'abord.** Un commit local suffit, pas besoin de pousser : le Mac lit le dépôt sur le NAS au SHA demandé,
-   et les worktrees t3code partagent les objets git du dépôt. Passe le SHA complet : `git rev-parse HEAD`.
-2. Choisis un simulateur : `list_devices` avec `project: "dispatcharr"` (ou `"nextpvr"`) (seulement les familles et les versions d'iOS
-   que le projet accepte). Passe un `device` précis, ou seulement `family: "iphone"` / `"ipad"`.
-   Quand l'interface change, teste sur chaque famille visée (iPhone et iPad).
-3. `test_start { project: "dispatcharr" | "nextpvr", sha, device | family }` renvoie un `job_id`.
-4. `job_wait { job_id }` jusqu'à ce que le job soit terminé. Un test complet prend plusieurs minutes.
-5. `job_result { job_id }` :
-   - `passed` : tout passe.
-   - `failed` : des tests échouent. Pour chaque échec, tu reçois le fichier:ligne (relatif au dépôt), le message,
-     et pour un test d'interface la dernière image de l'enregistrement d'écran (en image), la vidéo et la hiérarchie
-     de l'interface au moment de l'échec (en texte). Regarde l'image et la hiérarchie avant de modifier le code.
-   - `build_failed` : ça ne compile pas. Voir `build_errors` (fichier:ligne).
-   - `error` : problème d'infrastructure (Mac, NAS, simulateur, dépendance introuvable, `Configs/Secret.xcconfig`
-     absent du `secrets_dir` du Mac). Lis le message et `job_log`. Ne « corrige » pas le code de l'app pour ça : signale-le.
-6. Corrige, commite, recommence.
+```sh
+SPM_NO_SANDBOX=(-IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1)
+xcodebuild -resolvePackageDependencies -project NexusPVR.xcodeproj -scheme Dispatcharr "${SPM_NO_SANDBOX[@]}"
+xcodebuild build -project NexusPVR.xcodeproj -scheme Dispatcharr \
+  -destination 'generic/platform=iOS Simulator' "${SPM_NO_SANDBOX[@]}"
+xcodebuild test -project NexusPVR.xcodeproj -scheme NextPVR \
+  -destination 'platform=iOS Simulator,name=<simulateur de xcrun simctl list devices available>' \
+  "${SPM_NO_SANDBOX[@]}"   # -only-testing:NexusPVRTests/<Suite> pour une seule suite
+```
 
-Autres outils : `build_start` (compile seulement ; `platform: "ios-sim"` ou `"macos"`),
-`screenshot_start` (lance l'app d'un build iOS, ouvre éventuellement un lien profond `dispatcharr://…`
-ou `nexuspvr://…` selon le projet, renvoie une capture), `job_log`, `job_cancel`, `list_jobs`.
-Les fichiers complets sont dans `/mnt/agents/macbuild/results/<job_id>/`.
+`run_tests.sh` ne passe pas encore ces options à `xcodebuild test` : dans le sandbox, lance `xcodebuild` directement.
 
-**Limites connues** :
-- tvOS n'est pas couvert par `macbuild` (simulateurs iOS et build macOS seulement) : le code `#if os(tvOS)`
-  n'est ni compilé ni testé là-bas. Signale-le quand un changement touche tvOS.
-- `Configs/Secret.xcconfig` est hors git : le Mac le fournit depuis son `secrets_dir`.
-- MPVKit (`gitea@gitea.drvolks.dev:drvolks/MPVKit.git`) est résolue en SSH par le Mac (il lui faut une clé SSH acceptée par Gitea).
+## Release (TestFlight d'App Store Connect)
 
-## XcodeBuildMCP Integration
-**IMPORTANT**: This project uses XcodeBuildMCP for all Xcode operations.
-## Build Commands
+StreamClient est la seule app qui publie sur le **vrai TestFlight d'App Store Connect**, et non sur le TestFlight maison :
+pas de jeton `testflight-upload`, pas de Sparkle, pas de notes de version automatiques, pas de TestFlightUpdates.
+`archive-all.sh` archive les schemes et plateformes demandés (`--schemes NextPVR,Dispatcharr`, `--platforms iOS,tvOS,macOS`,
+tout par défaut), les exporte avec `ExportOptions.plist` (méthode `app-store-connect`, signature automatique dans le cloud,
+macOS compris : ni Developer ID ni notarisation), envoie chaque `.ipa` / `.pkg` avec `xcrun altool --upload-app`, puis
+pose et pousse le tag `build-<N>`.
 
-Call `mcp__XcodeBuildMCP__session_show_defaults` before the first build or
-test of a session — the project/scheme/simulator usually come from session
-defaults, so the build and test tools then take no arguments at all. Use
-`session_set_defaults` with a named profile to check another scheme or
-platform (e.g. the Dispatcharr variant, or tvOS), and switch back with
-`session_use_defaults_profile`.
+Lancer le script sur l'instance T3 du Mac Studio, depuis le checkout principal sur `main`
+(`/Users/jfdufour/Safehouse-t3/t3/projects/StreamClient`) : il fait `git pull`, lit `ExportOptions.plist` à côté de lui
+et tague `HEAD`.
 
-- **Build**: `mcp__XcodeBuildMCP__build_sim` for simulator builds
-  (with Swift packages, pass the sandbox flags below via `extraArgs`)
-- **Test**: `mcp__XcodeBuildMCP__test_sim`; pass `-only-testing:` via
-  `extraArgs` to run one suite instead of the whole target
-- **Clean**: `mcp__XcodeBuildMCP__clean` before major rebuilds
-- **Logs**: log capture, device, macOS and UI-automation tools are not
-  enabled by default — see https://xcodebuildmcp.com/docs/configuration
+Avant une publication :
+
+- Committer et pousser sur `main`. N est le nombre de commits de `HEAD` après le `git pull` du script ; il est propre à
+  StreamClient, ne pas l'aligner sur le TestFlight maison. App Store Connect refuse un numéro déjà envoyé : si le script échoue
+  avant l'envoi, le relancer sans committer entre-temps.
+- `ExportOptions.plist` (hors git) doit être à la racine du checkout principal : `method` = `app-store-connect`,
+  `signingStyle` = `automatic`, `teamID` = l'équipe de `Configs/Secret.xcconfig`. `Configs/Secret.xcconfig` doit y être aussi.
+- Ne lire les secrets que dans le trousseau des agents, `~/Applications/Safehouse/signing/keychain/agent.keychain-db` :
+  le sandbox n'ouvre pas le trousseau de session. Il contient les identités Apple Distribution, Apple Development
+  (nécessaire à l'archivage en signature automatique) et Developer ID Application.
+- `ASC_KEY_ID`, `ASC_ISSUER_ID` et `ASC_KEY_PATH` viennent de l'environnement (fichier `AuthKey_<id>.p8` sous
+  `~/Applications/Safehouse/signing/asc/`). La clé (`R28QG38PU7`) doit avoir accès aux certificats de distribution gérés dans
+  le cloud. `altool` cherche `AuthKey_<id>.p8` dans `./private_keys`, `~/private_keys`, `~/.private_keys`,
+  `~/.appstoreconnect/private_keys` ou `$API_PRIVATE_KEYS_DIR` : le script exporte `API_PRIVATE_KEYS_DIR` = le dossier de
+  `ASC_KEY_PATH` et s'arrête si le fichier n'y porte pas ce nom.
+- Vérifier une identité en signant un fichier de test (`cp /bin/echo t && codesign -f --timestamp -s "Apple Distribution" t`).
+  Ne pas se fier à `security find-identity -v`, qui annonce « 0 valid identities » dans le sandbox.
+- Si un secret, un droit ou un réglage du sandbox manque, ne pas le contourner : arrêter et demander à l'utilisateur.
+
+Erreurs connues :
+
+- `sandbox-exec: sandbox_apply: Operation not permitted` à la résolution des paquets : un `xcodebuild` n'a pas reçu les deux
+  options `-IDEPackageSupport…`.
+- `The specified keychain could not be found` (-25294), puis `No signing certificate "iOS Development"` à l'archivage : le
+  certificat Apple Development manque dans le trousseau des agents. Révoquer ensuite sur le portail les certificats orphelins
+  créés par Xcode pendant l'échec.
+- `Cloud signing permission error` à l'export : la clé API n'a pas accès aux certificats gérés dans le cloud (rôle Admin).
+- `A timestamp was expected but was not found` : le profil Safehouse bloque `com.apple.security.XPCTimeStampingService`.
+- `Failed to load AuthKey file. (-43) The file 'AuthKey_<id>.p8' could not be found` : `API_PRIVATE_KEYS_DIR` absent ou
+  fichier mal nommé.
+- Dans le sandbox, `altool` n'a pas accès à `~/Library/Application Support/com.apple.itunes.altool/CDUploads`,
+  `~/Library/Caches/com.apple.itunes.altool*` ni `~/Library/Logs/ContentDelivery` (« Operation not permitted »). Ces messages
+  n'empêchent ni `--help` ni `--generate-jwt` ; leur effet sur `--upload-app` n'a pas encore été observé. Si l'envoi échoue
+  à cause d'eux, il faut ouvrir ces dossiers dans `t3-safehouse.sb` (à faire par l'utilisateur, hors du sandbox).
+- Export qui échoue par intermittence : le script le refait jusqu'à `EXPORT_RETRY_MAX_ATTEMPTS` (4) fois.
+- `Tag build-<N> already exists on a different commit` : le script refuse de retaguer. Si seul le push du tag échoue, le build
+  est publié : pousser avec `git push origin refs/tags/build-<N>`, sans relancer le script.
+
+Après la publication :
+
+- Le script affiche le journal `altool` de chaque envoi (`/tmp/NexusPVR-export/upload-logs/<scheme>-<plateforme>.log`) :
+  chacun doit annoncer un envoi réussi et donner un Delivery UUID. `xcrun altool --build-status --delivery-id <uuid>
+  --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"` (avec `API_PRIVATE_KEYS_DIR`) suit le traitement.
+- Dans App Store Connect › TestFlight, le build N de chaque app et plateforme envoyée doit apparaître (le traitement prend
+  quelques minutes), sans avertissement de conformité bloquant.
+- `git ls-remote --tags origin build-<N>` doit montrer le tag.
 
 ## Build Instructions
 
@@ -302,13 +334,6 @@ The project has two app schemes:
 
 (`NexusPVR TopShelf` and `DispatcherPVR TopShelf` are the tvOS Top Shelf
 extensions, built as part of their app scheme.)
-
-### Sandbox flags and secret file
-
-- `swift build`: add `--disable-sandbox`.
-- `xcodebuild` with Swift packages: add
-  `-IDEPackageSupportDisableManifestSandbox=1 -IDEPackageSupportDisablePluginExecutionSandbox=1`.
-- `Configs/Secret.xcconfig` (git-ignored) is not in the worktree: it lives in the project source. Copy it from there to `Configs/Secret.xcconfig` before building.
 
 ### Running the App
 
