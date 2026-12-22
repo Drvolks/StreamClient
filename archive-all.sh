@@ -101,7 +101,9 @@ if [ ! -f "$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8" ]; then
 fi
 
 ARCHIVE_DIR=~/Library/Developer/Xcode/Archives/$(date +%Y-%m-%d)
-EXPORT_DIR=/tmp/NexusPVR-export
+# Under $TMPDIR: the Safehouse sandbox refuses to read or write /tmp.
+TEMP_ROOT="${TMPDIR:-/tmp}"
+EXPORT_DIR="${TEMP_ROOT%/}/NexusPVR-export"
 PROJECT=NexusPVR.xcodeproj
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 EXPORT_PLIST="$SCRIPT_DIR/ExportOptions.plist"

@@ -326,7 +326,7 @@ Erreurs connues :
 
 Après la publication :
 
-- Le script affiche le journal `altool` de chaque envoi (`/tmp/NexusPVR-export/upload-logs/<scheme>-<plateforme>.log`) :
+- Le script affiche le journal `altool` de chaque envoi (`$TMPDIR/NexusPVR-export/upload-logs/<scheme>-<plateforme>.log`) :
   chacun doit annoncer un envoi réussi et donner un Delivery UUID. `xcrun altool --build-status --delivery-id <uuid>
   --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"` (avec `API_PRIVATE_KEYS_DIR`) suit le traitement.
 - Dans App Store Connect › TestFlight, le build N de chaque app et plateforme envoyée doit apparaître (le traitement prend
