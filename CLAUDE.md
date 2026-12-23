@@ -210,7 +210,12 @@ All player code lives in `Features/Player/PlayerView.swift`:
 - `MPVPlayerCore.videoStats()` reads mpv on its own queue, never on the main thread: `MPVPixelBufferBridge` enqueues the frames there. `destroy()` drains that queue before it closes mpv.
 - With `vo=pixelbuffer` and `framedrop=vo`, mpv's `vo-delayed-frame-count`, `mistimed-frame-count`, `decoder-frame-drop-count` and `display-fps` never report anything: don't show them. `frame-drop-count` works, but only sees what mpv drops. `DisplayMeter` adds the frames that reached the display layer (`loadVideoPerformanceMetrics`: only its total is usable, its dropped count stays at 0 because frames are shown immediately) and the refresh rate.
 - `StreamHealth` counts damaged data and rebuffering from mpv's events, not while joining a stream or seeking.
-- "Display: 60 Hz (uneven)" = the stream's rate doesn't divide the screen's (50 fps at 60 Hz), which judders with nothing dropped. `updateDisplayCriteriaIfNeeded` only asks tvOS to match HDR streams; SDR ones keep the TV's current mode.
+- "Display: 60 Hz (uneven)" = the stream's rate doesn't divide the screen's (50 fps at 60 Hz), which judders with nothing dropped. On tvOS it means the display mode below wasn't followed.
+
+### Display mode on tvOS (`DisplayModeMatcher`)
+- `PlayerView.matchDisplayMode` asks tvOS for the mode that suits the video, SDR included: `DisplayModeRequest` (pure, tested) snaps the announced rate to a standard one and doubles SDR 25/30 fps, which also covers deinterlaced channels. SDR with no believable rate keeps the TV's usual mode.
+- tvOS only follows when Settings › Video and Audio › Match Content allows it (Match Frame Rate, Match Dynamic Range). The playback log has a "Display mode requested: …" line that says when it is off.
+- Each change blanks the TV for a moment. The matcher is shared by the player views so that zapping between two channels at the same rate changes nothing: only a player that closes (`PlayerDeparture.closed`) goes back to the usual mode, not one that is replaced.
 
 ### One playback at a time (`PlaybackID`, `ActivePlayerSession`)
 - `AppState.playStream` gives each playback a `PlaybackID`: what is played (`PlaybackContent`: download, VOD, recording, catch-up programme or live channel, by id), plus its address for live TV and VOD only, where another address is another stream (NextPVR's SID, a Dispatcharr HLS token, another VOD source). It is the `.id` of `PlayerView` in the three navigation views, so opening something else builds a new `PlayerView`, and what `ActivePlayerSession` knows its player by.

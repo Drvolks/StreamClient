@@ -143,9 +143,6 @@ struct PlayerView: View {
     @State private var dispatchProfileBadge: String?
     @State private var dispatchProfileRefreshTask: Task<Void, Never>?
     #endif
-    #if os(tvOS)
-    @State private var hasSetDisplayCriteria = false
-    #endif
     #if os(iOS)
     @State private var pipIsSupported = AVPictureInPictureController.isPictureInPictureSupported()
     @State private var pipIsActive = false
@@ -269,9 +266,7 @@ struct PlayerView: View {
                 onVideoInfoUpdate: { _, height, _, audioChannels, _, gamma, fps in
                     videoHeight = height
                     audioChannelLayout = audioChannels
-                    #if os(tvOS)
-                    updateDisplayCriteriaIfNeeded(gamma: gamma, fps: fps)
-                    #endif
+                    matchDisplayMode(gamma: gamma, fps: fps, height: height)
                 },
                 cleanupAction: $cleanupAction,
                 videoStatsFunc: $videoStatsFunc,
@@ -317,12 +312,9 @@ struct PlayerView: View {
                 onPlaybackRestarted: {
                     endCatchupSeekIndicator()
                 },
-                onVideoInfoUpdate: { _, height, _, audioChannels, _, gamma, fps in
+                onVideoInfoUpdate: { _, height, _, audioChannels, _, _, _ in
                     videoHeight = height
                     audioChannelLayout = audioChannels
-                    #if os(tvOS)
-                    updateDisplayCriteriaIfNeeded(gamma: gamma, fps: fps)
-                    #endif
                 },
                 cleanupAction: $cleanupAction,
                 pixelBufferViewRef: $pixelBufferView,
@@ -368,12 +360,9 @@ struct PlayerView: View {
                 onPlaybackRestarted: {
                     endCatchupSeekIndicator()
                 },
-                onVideoInfoUpdate: { _, height, _, audioChannels, _, gamma, fps in
+                onVideoInfoUpdate: { _, height, _, audioChannels, _, _, _ in
                     videoHeight = height
                     audioChannelLayout = audioChannels
-                    #if os(tvOS)
-                    updateDisplayCriteriaIfNeeded(gamma: gamma, fps: fps)
-                    #endif
                 },
                 videoStatsFunc: $videoStatsFunc,
                 getTrackListFunc: $getTrackListFunc,
@@ -656,7 +645,8 @@ struct PlayerView: View {
                 : "Player view closed")
             qualityNoticeTask?.cancel()
             #if os(tvOS)
-            clearDisplayCriteria()
+            // What replaces this playback asks for its own mode.
+            if departure == .closed { DisplayModeMatcher.shared.request(nil) }
             #endif
             // Save position BEFORE cleanup — cleanup destroys the MPV player
             // which can interfere with reading currentPosition.
@@ -1536,75 +1526,16 @@ struct PlayerView: View {
     }
 
     #if os(tvOS)
-    private func updateDisplayCriteriaIfNeeded(gamma: String?, fps: Double) {
-        guard !hasSetDisplayCriteria else { return }
-        guard let gamma, !gamma.isEmpty else { return }
-
-        // Map mpv's gamma/transfer to CoreMedia transfer function
-        let transferFunction: CFString
-        switch gamma.lowercased() {
-        case "pq", "smpte-st2084", "smpte2084":
-            transferFunction = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
-        case "hlg", "arib-std-b67":
-            transferFunction = kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
-        case "bt.1886", "gamma2.2", "srgb":
-            return // SDR — no need to change display mode
-        default:
-            return
-        }
-
-        // Create a format description that fully describes the HDR video.
-        // The system needs codec type, resolution, transfer function, color primaries,
-        // YCbCr matrix, AND bit depth to properly trigger HDR display mode.
-        let width = videoHeight.map { Int($0) * 16 / 9 } ?? 3840
-        let height = videoHeight ?? 2160
-        let bitsPerComponent: Int = 10
-        var formatDescription: CMFormatDescription?
-        let extensions: [String: Any] = [
-            kCMFormatDescriptionExtension_TransferFunction as String: transferFunction,
-            kCMFormatDescriptionExtension_ColorPrimaries as String: kCMFormatDescriptionColorPrimaries_ITU_R_2020,
-            kCMFormatDescriptionExtension_YCbCrMatrix as String: kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
-            kCMFormatDescriptionExtension_BitsPerComponent as String: bitsPerComponent,
-            kCMFormatDescriptionExtension_FullRangeVideo as String: false,
-            "CVPixelFormatType" as String: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
-        ]
-        CMVideoFormatDescriptionCreate(
-            allocator: kCFAllocatorDefault,
-            codecType: kCMVideoCodecType_HEVC,
-            width: Int32(width),
-            height: Int32(height),
-            extensions: extensions as CFDictionary,
-            formatDescriptionOut: &formatDescription
-        )
-
-        guard let formatDescription else {
-            print("DisplayManager: failed to create format description")
-            return
-        }
-
-        let refreshRate = fps > 0 ? Float(fps) : 0
-        let criteria = AVDisplayCriteria(refreshRate: refreshRate, formatDescription: formatDescription)
-
-        guard let window = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap({ $0.windows })
-            .first(where: { $0.isKeyWindow }) else { return }
-
-        window.avDisplayManager.preferredDisplayCriteria = criteria
-        hasSetDisplayCriteria = true
-        print("DisplayManager: set HDR criteria transfer=\(gamma) fps=\(refreshRate)")
-    }
-
-    private func clearDisplayCriteria() {
-        guard hasSetDisplayCriteria else { return }
-        guard let window = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap({ $0.windows })
-            .first(where: { $0.isKeyWindow }) else { return }
-
-        window.avDisplayManager.preferredDisplayCriteria = nil
-        hasSetDisplayCriteria = false
-        print("DisplayManager: cleared criteria")
+    /// Has the TV follow the video's frame rate and dynamic range, once they
+    /// are known and again if they change.
+    private func matchDisplayMode(gamma: String?, fps: Double, height: Int?) {
+        // The view being replaced still hears from its player for a moment.
+        guard activePlayerSession.playback == playback, let gamma, !gamma.isEmpty else { return }
+        let matcher = DisplayModeMatcher.shared
+        let request = DisplayModeRequest(gamma: gamma, fps: fps, height: height)
+        guard matcher.request(request) else { return }
+        logPlayerEvent("Display mode requested: \(request?.label ?? "default")"
+            + (matcher.isAllowedBySettings ? "" : " (Match Content is off in the Apple TV's settings)"))
     }
     #endif
 
