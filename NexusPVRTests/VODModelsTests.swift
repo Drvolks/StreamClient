@@ -155,7 +155,6 @@ struct VODModelsTests {
         ])
         #expect(seasons.map(\.number) == [2, 10, 0])
         #expect(seasons[0].episodes.map(\.uuid) == ["a", "b"])
-        #expect(seasons[1].shortTitle == "S10")
     }
 
     // MARK: - Episodes

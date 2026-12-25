@@ -19,25 +19,11 @@ nonisolated protocol BrandConfig {
     static var authType: AuthType { get }
 
     // User-facing strings
-    static var setupPrompt: String { get }
     static var serverFooter: String { get }
     static var authFooter: String { get }
-    static var connectionSuccessMessage: String { get }
     static var configureServerMessage: String { get }
 
-    // Discovery
-    static var discoveryProbePath: String { get }
-
     // Colors
-    static var accent: Color { get }
-    static var accentSecondary: Color { get }
-    static var background: Color { get }
-    static var surface: Color { get }
-    static var surfaceElevated: Color { get }
-    static var surfaceHighlight: Color { get }
-    static var textPrimary: Color { get }
-    static var textSecondary: Color { get }
-    static var textTertiary: Color { get }
     static var success: Color { get }
     static var warning: Color { get }
     static var error: Color { get }

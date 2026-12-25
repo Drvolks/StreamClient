@@ -5,11 +5,7 @@
 
 import Testing
 import Foundation
-#if DISPATCHERPVR
-@testable import DispatcherPVR
-#else
 @testable import NextPVR
-#endif
 
 struct MPVRecordingMonitorTests {
 
@@ -17,8 +13,7 @@ struct MPVRecordingMonitorTests {
     func testHLSInitialDurationFromStartTime() {
         let monitor = MPVRecordingMonitor()
         let twoHoursAgo = Date().addingTimeInterval(-7200)
-        monitor.recordingStartTime = twoHoursAgo
-        monitor.start(mpv: OpaquePointer(bitPattern: 1)!, url: "http://example.com/api/channels/recordings/1/hls/index.m3u8")
+        monitor.start(url: URL(string: "http://example.com/api/channels/recordings/1/hls/index.m3u8")!, startTime: twoHoursAgo)
 
         #expect(monitor.estimatedDuration >= 7199)
         #expect(monitor.estimatedDuration <= 7205)
@@ -28,8 +23,7 @@ struct MPVRecordingMonitorTests {
     func testHLSUpdateBaseline() {
         let monitor = MPVRecordingMonitor()
         let ninetyMinsAgo = Date().addingTimeInterval(-5400)
-        monitor.recordingStartTime = ninetyMinsAgo
-        monitor.start(mpv: OpaquePointer(bitPattern: 1)!, url: "http://example.com/api/channels/recordings/1/hls/index.m3u8")
+        monitor.start(url: URL(string: "http://example.com/api/channels/recordings/1/hls/index.m3u8")!, startTime: ninetyMinsAgo)
 
         // When mpv reports only a small 60s window:
         monitor.updateBaseline(duration: 60)
@@ -41,8 +35,7 @@ struct MPVRecordingMonitorTests {
     @Test("Stop resets monitor state")
     func testStopResetsState() {
         let monitor = MPVRecordingMonitor()
-        monitor.recordingStartTime = Date().addingTimeInterval(-3600)
-        monitor.start(mpv: OpaquePointer(bitPattern: 1)!, url: "http://example.com/test.m3u8")
+        monitor.start(url: URL(string: "http://example.com/test.m3u8")!, startTime: Date().addingTimeInterval(-3600))
         #expect(monitor.estimatedDuration > 0)
 
         monitor.stop()

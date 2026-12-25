@@ -11,7 +11,7 @@ import SwiftUI
 /// Shows a QR code for the log's temporary page on the local network. The
 /// page is served only while this screen is open.
 struct TVLogShareView: View {
-    let request: LogShareRequest
+    let export: LogExport
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var server = LogShareServer()
@@ -22,7 +22,7 @@ struct TVLogShareView: View {
                 .frame(width: 460, height: 460)
 
             VStack(alignment: .leading, spacing: Theme.spacingLG) {
-                Text("Share \(request.title)")
+                Text("Share \(export.title)")
                     .font(.title2)
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.textPrimary)
@@ -52,7 +52,7 @@ struct TVLogShareView: View {
         .padding(80)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MidnightGradients.ground(colorScheme).ignoresSafeArea())
-        .onAppear { server.start(text: request.text, fileName: request.fileName) }
+        .onAppear { server.start(text: export.makeText(), fileName: export.fileName) }
         .onDisappear { server.stop() }
         .onExitCommand { dismiss() }
     }

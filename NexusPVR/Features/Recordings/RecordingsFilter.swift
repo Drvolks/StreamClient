@@ -13,4 +13,13 @@ enum RecordingsFilter: String, Identifiable {
     case scheduled = "Scheduled"
 
     var id: String { rawValue }
+
+    /// Shown when the list is empty.
+    var emptyMessage: String {
+        switch self {
+        case .completed: "No completed recordings."
+        case .recording: "No recordings in progress."
+        case .scheduled: "No scheduled recordings."
+        }
+    }
 }

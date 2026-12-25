@@ -1,370 +1,63 @@
 //
 //  RecordingDetailView.swift
-//  nextpvr-apple-client
+//  PVR Client
 //
-//  Recording detail view
+//  A recording's details, and what can be done with it
 //
 
 import SwiftUI
 
 struct RecordingDetailView: View {
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var client: PVRClient
     @EnvironmentObject private var appState: AppState
-    #if !os(tvOS)
-    @EnvironmentObject private var downloads: DownloadManager
-    #endif
-
     let recording: Recording
 
-    @State private var isDeleting = false
-    @State private var deleteError: String?
-    @State private var isCancellingSeries = false
-
-    #if !os(tvOS)
-    @State private var measuredContentHeight: CGFloat = 0
-    #endif
-
-    #if !DISPATCHERPVR
-    private var seriesParentId: Int? {
-        if let parent = recording.recurringParent, parent != 0 { return parent }
-        if let r = recording.recurring, r != 0 { return r }
-        return nil
-    }
-    private var canCancelSeries: Bool {
-        recording.recordingStatus.isScheduled && seriesParentId != nil
-    }
-    #else
-    private var canCancelSeries: Bool { false }
-    #endif
-
     var body: some View {
-        #if os(tvOS)
-        tvOSContent
-            .alert("Error", isPresented: .constant(deleteError != nil)) {
-                Button("OK") { deleteError = nil }
-            } message: {
-                if let error = deleteError {
-                    Text(error)
-                }
+        DetailSheet {
+            #if os(tvOS)
+            title
+            DetailTimes(start: recording.startDate, end: recording.endDate, minutes: recording.durationMinutes)
+            #else
+            header
+            facts
+            #endif
+            DetailDescription(description: recording.desc, genres: recording.genres, series: recording.seriesInfo)
+        } actions: {
+            if recording.recordingStatus == .recording {
+                watchNowActions
+            } else if recording.recordingStatus.isPlayable {
+                playActions
             }
-            .streamPreparingOverlay()
-        #else
-        popoverContent
-            .streamPreparingOverlay()
-        #endif
+            deleteActions
+        }
+    }
+
+    private var title: some View {
+        DetailTitle(title: recording.cleanName, isLive: recording.isLiveBroadcast, isNew: recording.isNew)
     }
 
     #if !os(tvOS)
-    /// Shown in a popover next to the tap or click (see `programDetailPopover`), like
-    /// a programme's details: as wide as fits and as tall as its content,
-    /// up to most of the screen, with Done pinned above the scrolling content.
-    private var popoverContent: some View {
-        #if os(iOS)
-        let screen = UIScreen.main.bounds.size
-        let width = min(screen.width - 24, 440)
-        let maxHeight = screen.height * 0.72
-        #else
-        let width: CGFloat = 460
-        let maxHeight: CGFloat = 640
-        #endif
-        let headerHeight: CGFloat = 52
-        let contentHeight = measuredContentHeight > 0 ? measuredContentHeight : 320
-        let height = min(headerHeight + contentHeight, maxHeight)
-
-        return VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }
-                    .buttonStyle(MidnightOutlineButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, Theme.spacingMD)
-            .frame(height: headerHeight)
-
-            ScrollView {
-                recordingDetailContent
-                    .background(
-                        GeometryReader { proxy in
-                            Color.clear
-                                .preference(key: RecordingFullHeightPreferenceKey.self, value: proxy.size.height)
-                        }
-                    )
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .frame(width: width)
-        #if os(iOS)
-        // An ideal height, not a fixed one: the popover asks for this much,
-        // and the content scrolls if it gets less.
-        .frame(idealHeight: height, maxHeight: height)
-        #else
-        // A macOS popover only follows a fixed height once the content has
-        // been measured.
-        .frame(height: height)
-        #endif
-        .midnightPopoverContentGround()
-        .alert("Error", isPresented: .constant(deleteError != nil)) {
-            Button("OK") { deleteError = nil }
-        } message: {
-            if let error = deleteError {
-                Text(error)
-            }
-        }
-        .onPreferenceChange(RecordingFullHeightPreferenceKey.self) { fullHeight in
-            measuredContentHeight = fullHeight
-        }
-    }
-
-    private var recordingDetailContent: some View {
-        VStack(alignment: .leading, spacing: Theme.spacingLG) {
-            headerSection
-            infoSection
-            if recording.desc != nil || recording.seriesInfo != nil {
-                descriptionSection
-            }
-            actionSection
-        }
-        .padding(.horizontal)
-        .padding(.bottom)
-    }
-    #endif
-
-    #if os(tvOS)
-    private var tvOSContent: some View {
-        TVDetailPanel {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacingMD) {
-                    // Recording name
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(recording.cleanName)
-                            .font(.title2)
-                            .fontWeight(.bold)
-                            .foregroundStyle(Theme.textPrimary)
-                        Spacer()
-                        if recording.isLiveBroadcast { LiveBadge() }
-                        if recording.isNew { NewBadge() }
-                    }
-
-                    // Date | Time | Duration
-                    HStack {
-                        if let date = recording.startDate {
-                            Text(date, style: .date)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-
-                        Spacer()
-
-                        if let start = recording.startDate, let end = recording.endDate {
-                            HStack(spacing: Theme.spacingXS) {
-                                Text(start, style: .time)
-                                Text("-")
-                                Text(end, style: .time)
-                            }
-                            .foregroundStyle(Theme.textSecondary)
-                        }
-
-                        Spacer()
-
-                        if let duration = recording.durationMinutes {
-                            Text("\(duration) min")
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                    }
-                    .font(.subheadline)
-
-                    // Description
-                    if recording.desc != nil || recording.seriesInfo != nil {
-                        VStack(alignment: .leading, spacing: Theme.spacingSM) {
-                            Text("Description")
-                                .font(.headline)
-                                .foregroundStyle(Theme.textPrimary)
-
-                            if let desc = recording.desc, !desc.isEmpty {
-                                Text(tvOSDescriptionWithGenres(desc))
-                                    .font(.body)
-                                    .foregroundStyle(Theme.textSecondary)
-                            }
-
-                            if let series = recording.seriesInfo {
-                                Text(series.displayString)
-                                    .font(.subheadline)
-                                    .fontWeight(.medium)
-                                    .foregroundStyle(Theme.accent)
-                            }
-                        }
-                        .padding()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .cardStyle()
-                    }
-
-                    // Action buttons
-                    VStack(spacing: Theme.spacingMD) {
-                        if recording.recordingStatus == .recording {
-                            let streamAvailable = recording.file != nil
-                            if streamAvailable {
-                                Button {
-                                    playRecording()
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "play.fill")
-                                        Text("Watch from Beginning")
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(TVPopupActionButtonStyle(variant: .accent))
-                            }
-
-                            #if !DISPATCHERPVR
-                            if streamAvailable, let position = recording.playbackPosition, position > 10 {
-                                Button {
-                                    playRecording()
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "arrow.clockwise")
-                                        Text("Resume")
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(TVPopupActionButtonStyle(variant: .secondary))
-                            }
-                            #endif
-
-                            if recording.channelId != nil {
-                                Button {
-                                    playLive()
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "dot.radiowaves.left.and.right")
-                                        Text("Watch Live")
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(TVPopupActionButtonStyle(variant: .secondary))
-                            }
-                        } else if recording.recordingStatus.isPlayable {
-                            Button {
-                                playRecording()
-                            } label: {
-                                HStack {
-                                    Image(systemName: "play.fill")
-                                    Text("Play")
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(TVPopupActionButtonStyle(variant: .accent))
-
-                            if recording.hasResumePosition {
-                                Button {
-                                    playFromBeginning()
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "arrow.counterclockwise")
-                                        Text("Watch from Beginning")
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(TVPopupActionButtonStyle(variant: .secondary))
-                            }
-                        }
-
-                        #if DISPATCHERPVR
-                        let canManage = appState.canManageRecordings
-                        #else
-                        let canManage = true
-                        #endif
-
-                        if canManage {
-                            Button(role: .destructive) {
-                                deleteRecording()
-                            } label: {
-                                HStack {
-                                    if isDeleting {
-                                        ProgressView()
-                                            .tint(.white)
-                                    } else {
-                                        Image(systemName: "trash")
-                                    }
-                                    Text(recording.recordingStatus.isScheduled ? "Cancel Recording" : "Delete")
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(TVPopupActionButtonStyle(variant: .secondary))
-                            .disabled(isDeleting)
-
-                            #if !DISPATCHERPVR
-                            if canCancelSeries {
-                                Button(role: .destructive) {
-                                    cancelSeries()
-                                } label: {
-                                    HStack {
-                                        if isCancellingSeries {
-                                            ProgressView().tint(.white)
-                                        } else {
-                                            Image(systemName: "arrow.2.squarepath")
-                                        }
-                                        Text("Cancel Series")
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(TVPopupActionButtonStyle(variant: .secondary))
-                                .disabled(isCancellingSeries)
-                            }
-                            #endif
-                        } else {
-                            Label("Managing recordings requires admin permissions", systemImage: "lock.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.warning)
-                        }
-                    }
-                }
-                .padding(Theme.spacingLG)
-            }
-        }
-    }
-
-    private func tvOSDescriptionWithGenres(_ desc: String) -> String {
-        var result = desc
-        if let genres = recording.genres, !genres.isEmpty {
-            result += "\n\nCategories: " + genres.joined(separator: ", ")
-        }
-        return result
-    }
-    #endif
-
-    private var headerSection: some View {
+    private var header: some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             HStack {
-                // Status badge
-                Text(recording.recordingStatus.displayName)
-                    .font(.caption)
+                let status = recording.recordingStatus
+                Text(status.displayName)
                     .fontWeight(.medium)
+                    .foregroundStyle(status.statusColor)
                     .padding(.horizontal, Theme.spacingSM)
                     .padding(.vertical, Theme.spacingXS)
-                    .background(statusColor.opacity(0.2))
-                    .foregroundStyle(statusColor)
-                    .clipShape(Capsule())
-
+                    .background(status.statusColor.opacity(0.2), in: Capsule())
                 Spacer()
-
                 if (recording.recurring ?? 0) != 0 {
                     Label("Recurring", systemImage: "repeat")
-                        .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
+            .font(.caption)
 
-            HStack(alignment: .top, spacing: 8) {
-                Text(recording.cleanName)
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer()
-                if recording.isLiveBroadcast { LiveBadge() }
-                if recording.isNew { NewBadge() }
-            }
+            title
 
-            if let subtitle = recording.subtitle, !subtitle.isEmpty {
+            if let subtitle = recording.subtitle?.nonBlank {
                 Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
@@ -372,357 +65,123 @@ struct RecordingDetailView: View {
         }
     }
 
-    private var infoSection: some View {
+    private var facts: some View {
         VStack(spacing: Theme.spacingSM) {
-            if let channel = recording.channel {
-                infoRow(icon: "tv", label: "Channel", value: channel)
-            }
-
-            if let date = recording.startDate {
-                infoRow(icon: "calendar", label: "Date", value: date.formatted(date: .long, time: .omitted))
-            }
-
+            fact("Channel", systemImage: "tv", recording.channel)
+            fact("Date", systemImage: "calendar", recording.startDate?.formatted(date: .long, time: .omitted))
             if let start = recording.startDate, let end = recording.endDate {
-                infoRow(icon: "clock", label: "Time", value: "\(start.formatted(date: .omitted, time: .shortened)) - \(end.formatted(date: .omitted, time: .shortened))")
+                let times = [start, end].map { $0.formatted(date: .omitted, time: .shortened) }
+                fact("Time", systemImage: "clock", times.joined(separator: " - "))
             }
-
-            if let duration = recording.durationMinutes {
-                infoRow(icon: "timer", label: "Duration", value: "\(duration) minutes")
-            }
-
-            if let size = recording.fileSizeFormatted {
-                infoRow(icon: "doc", label: "Size", value: size)
-            }
-
-            if let quality = recording.quality {
-                infoRow(icon: "sparkles.tv", label: "Quality", value: quality)
-            }
+            fact("Duration", systemImage: "timer", recording.durationMinutes.map { "\($0) minutes" })
+            fact("Size", systemImage: "doc", recording.fileSizeFormatted)
+            fact("Quality", systemImage: "sparkles.tv", recording.quality)
         }
-        .padding()
-        .background(Theme.surface.opacity(0.5))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+        .detailPanel()
     }
 
-    private func infoRow(icon: String, label: String, value: String) -> some View {
-        HStack {
-            Label(label, systemImage: icon)
-                .foregroundStyle(Theme.textSecondary)
-            Spacer()
-            Text(value)
-                .foregroundStyle(Theme.textPrimary)
+    @ViewBuilder
+    private func fact(_ label: String, systemImage: String, _ value: String?) -> some View {
+        if let value {
+            HStack {
+                Label(label, systemImage: systemImage).foregroundStyle(Theme.textSecondary)
+                Spacer()
+                Text(value).foregroundStyle(Theme.textPrimary)
+            }
+            .font(.subheadline)
         }
-        .font(.subheadline)
+    }
+    #endif
+
+    // MARK: - Actions
+
+    @ViewBuilder
+    private var watchNowActions: some View {
+        #if os(tvOS)
+        let hasStream = recording.file != nil
+        #else
+        let hasStream = true
+        #endif
+        if hasStream {
+            DetailActionButton("Watch from Beginning", systemImage: "play.fill") { try await play(fromBeginning: true) }
+            #if !DISPATCHERPVR
+            if recording.hasResumePosition {
+                lesserButton("Resume", systemImage: "arrow.clockwise") { try await play() }
+            }
+            #endif
+        }
+        if recording.channelId != nil {
+            lesserButton("Watch Live", systemImage: "dot.radiowaves.left.and.right") {
+                try await appState.playLive(recording, using: client)
+            }
+        }
     }
 
-    private var descriptionSection: some View {
-        VStack(alignment: .leading, spacing: Theme.spacingSM) {
-            Text("Description")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-
-            if let desc = recording.desc, !desc.isEmpty {
-                Text(desc)
-                    .font(.body)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-
-            if let series = recording.seriesInfo {
-                Text(series.displayString)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                    .foregroundStyle(Theme.accent)
+    @ViewBuilder
+    private var playActions: some View {
+        DetailActionButton("Play", systemImage: "play.fill") { try await play(fromBeginning: recording.isWatched) }
+        if recording.hasResumePosition {
+            lesserButton("Watch from Beginning", systemImage: "arrow.counterclockwise") {
+                try await play(fromBeginning: true)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface.opacity(0.5))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.panelRadius, style: .continuous))
+        #if !os(tvOS)
+        DetailDownloadButton(source: .recording(id: recording.id), isProminent: isMac) {
+            $0.download(recording, using: client)
+        }
+        .accessibilityIdentifier("download-recording-button")
+        #endif
     }
 
     #if !os(tvOS)
-    /// Keeps a copy of the recording on this Mac, through the same remuxing
-    /// engine catch-up downloads use.
-    @ViewBuilder
-    private var downloadButton: some View {
-        let alreadyDownloaded = downloads.hasDownload(for: .recording(id: recording.id))
-        Button {
-            Task { await downloads.download(recording: recording, using: client) }
-        } label: {
-            HStack {
-                Image(systemName: alreadyDownloaded ? "checkmark.circle.fill" : "arrow.down.circle")
-                Text(alreadyDownloaded ? "In Downloads" : "Download")
-            }
-            .frame(maxWidth: .infinity)
-        }
+    private var isMac: Bool {
         #if os(macOS)
-        .buttonStyle(AccentButtonStyle())
+        true
         #else
-        .buttonStyle(SecondaryButtonStyle())
+        false
         #endif
-        .disabled(alreadyDownloaded)
-        .accessibilityIdentifier("download-recording-button")
     }
     #endif
 
-    private var actionSection: some View {
-        VStack(spacing: Theme.spacingMD) {
-            if recording.recordingStatus == .recording {
-                Button {
-                    playFromBeginning()
-                } label: {
-                    HStack {
-                        Image(systemName: "play.fill")
-                        Text("Watch from Beginning")
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(AccentButtonStyle())
-
-                #if !DISPATCHERPVR
-                if let position = recording.playbackPosition, position > 10 {
-                    Button {
-                        playRecording()
-                    } label: {
-                        HStack {
-                            Image(systemName: "arrow.clockwise")
-                            Text("Resume")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(AccentButtonStyle())
-                }
-                #endif
-
-                if recording.channelId != nil {
-                    Button {
-                        playLive()
-                    } label: {
-                        HStack {
-                            Image(systemName: "dot.radiowaves.left.and.right")
-                            Text("Watch Live")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(AccentButtonStyle())
-                }
-            } else if recording.recordingStatus.isPlayable {
-                Button {
-                    playRecording()
-                } label: {
-                    HStack {
-                        Image(systemName: "play.fill")
-                        Text("Play")
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(AccentButtonStyle())
-
-                if recording.hasResumePosition {
-                    Button {
-                        playFromBeginning()
-                    } label: {
-                        HStack {
-                            Image(systemName: "arrow.counterclockwise")
-                            Text("Watch from Beginning")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(AccentButtonStyle())
-                }
-
-                #if !os(tvOS)
-                downloadButton
-                #endif
-            }
-
-            #if DISPATCHERPVR
-            let canManage = appState.canManageRecordings
-            #else
-            let canManage = true
-            #endif
-
-            if canManage {
-                Button(role: .destructive) {
-                    deleteRecording()
-                } label: {
-                    HStack {
-                        if isDeleting {
-                            ProgressView()
-                                .tint(.white)
-                        } else {
-                            Image(systemName: "trash")
-                        }
-                        Text(recording.recordingStatus.isScheduled ? "Cancel Recording" : "Delete")
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(AccentButtonStyle())
-                .disabled(isDeleting)
-
-                #if !DISPATCHERPVR
-                if canCancelSeries {
-                    Button(role: .destructive) {
-                        cancelSeries()
-                    } label: {
-                        HStack {
-                            if isCancellingSeries {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "arrow.2.squarepath")
-                            }
-                            Text("Cancel Series")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(AccentButtonStyle())
-                    .disabled(isCancellingSeries)
-                }
-                #endif
-            } else {
-                Label("Managing recordings requires admin permissions", systemImage: "lock.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.warning)
-            }
-        }
-        .padding(.top, Theme.spacingMD)
-    }
-
-    private var statusColor: Color {
-        recording.recordingStatus.statusColor
-    }
-
-    private func playRecording() {
-        if recording.isWatched {
-            playFromBeginning()
-            return
-        }
-        Task {
-            do {
-                try await RecordingPlaybackHelper.play(
-                    recording: recording, using: client, appState: appState, dismiss: { dismiss() }
-                )
-            } catch {
-                deleteError = error.localizedDescription
-            }
-        }
-    }
-
-    private func playFromBeginning() {
-        Task {
-            do {
-                try await RecordingPlaybackHelper.playFromBeginning(
-                    recording: recording, using: client, appState: appState, dismiss: { dismiss() }
-                )
-            } catch {
-                deleteError = error.localizedDescription
-            }
-        }
-    }
-
-    private func playLive() {
-        Task {
-            do {
-                try await RecordingPlaybackHelper.playLive(
-                    recording: recording, using: client, appState: appState, dismiss: { dismiss() }
-                )
-            } catch {
-                deleteError = error.localizedDescription
-            }
-        }
-    }
-
-    #if !DISPATCHERPVR
-    private func cancelSeries() {
-        guard let parentId = seriesParentId else { return }
-        isCancellingSeries = true
-        Task {
-            do {
-                try await client.cancelSeriesRecording(recurringId: parentId)
-                isCancellingSeries = false
-                NotificationCenter.default.post(name: .recordingsDidChange, object: nil)
-                dismiss()
-            } catch {
-                deleteError = error.localizedDescription
-                isCancellingSeries = false
-            }
-        }
-    }
-    #endif
-
-    private func deleteRecording() {
-        isDeleting = true
-
-        Task {
-            do {
+    @ViewBuilder
+    private var deleteActions: some View {
+        if appState.canManageRecordings {
+            lesserButton(recording.deleteTitle, systemImage: "trash", role: .destructive) {
                 try await client.cancelRecording(recordingId: recording.id)
-                isDeleting = false
-                dismiss()
-            } catch {
-                deleteError = error.localizedDescription
-                isDeleting = false
             }
+            #if !DISPATCHERPVR
+            if recording.recordingStatus.isScheduled, let ruleId = recording.seriesRuleId {
+                lesserButton("Cancel Series", systemImage: "arrow.2.squarepath", role: .destructive) {
+                    try await client.cancelSeriesRecording(recurringId: ruleId)
+                    NotificationCenter.default.post(name: .recordingsDidChange, object: nil)
+                }
+            }
+            #endif
+        } else {
+            Label("Managing recordings requires admin permissions", systemImage: "lock.fill")
+                .font(.subheadline)
+                .foregroundStyle(Theme.warning)
         }
     }
-}
 
-#if !os(tvOS)
-private struct RecordingFullHeightPreferenceKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+    private func lesserButton(
+        _ title: String, systemImage: String, role: ButtonRole? = nil, action: @escaping () async throws -> Void
+    ) -> some View {
+        DetailActionButton(
+            title, systemImage: systemImage,
+            isProminent: DetailActionButton.isProminentBelowMain, role: role, action: action
+        )
+    }
+
+    private func play(fromBeginning: Bool = false) async throws {
+        try await appState.play(recording, fromBeginning: fromBeginning, using: client)
     }
 }
-#endif
-
-#if os(tvOS)
-private struct TVPopupActionButtonStyle: ButtonStyle {
-    enum Variant {
-        case accent
-        case secondary
-    }
-
-    let variant: Variant
-    @Environment(\.isFocused) private var isFocused
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, Theme.spacingLG)
-            .padding(.vertical, Theme.spacingMD)
-            .frame(maxWidth: .infinity)
-            .background(backgroundColor(configuration: configuration))
-            .foregroundStyle(foregroundColor)
-            .clipShape(MidnightControlShape())
-            .overlay(
-                MidnightControlShape()
-                    .stroke(isFocused ? Color.white : Color.clear, lineWidth: 2)
-            )
-            .scaleEffect(configuration.isPressed ? 0.98 : isFocused ? 1.02 : 1.0)
-            .animation(.easeInOut(duration: 0.14), value: configuration.isPressed)
-            .animation(.easeInOut(duration: 0.14), value: isFocused)
-    }
-
-    private var foregroundColor: Color {
-        isEnabled ? .white : Theme.textTertiary
-    }
-
-    private func backgroundColor(configuration: Configuration) -> Color {
-        let base: Color = {
-            switch variant {
-            case .accent: return Theme.accent
-            case .secondary: return Theme.surfaceElevated
-            }
-        }()
-        if !isEnabled { return Theme.textTertiary.opacity(0.5) }
-        if configuration.isPressed { return base.opacity(0.75) }
-        return base
-    }
-}
-#endif
 
 #Preview {
     RecordingDetailView(recording: .preview)
         .environmentObject(PVRClient())
         .environmentObject(AppState())
+        .environmentObject(DownloadManager())
         .preferredColorScheme(.dark)
 }

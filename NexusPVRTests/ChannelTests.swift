@@ -57,13 +57,6 @@ struct ChannelTests {
         #expect(ch.streamURL == "http://host/stream.ts")
     }
 
-    @Test("iconURL builds the NextPVR service URL")
-    func iconURL_buildsServiceURL() {
-        let ch = Channel(id: 5, name: "X", number: 1)
-        let url = ch.iconURL(baseURL: "http://example.com")
-        #expect(url?.absoluteString == "http://example.com/service?method=channel.icon&channel_id=5")
-    }
-
     @Test("Memberwise init preserves all fields")
     func memberwiseInit() {
         let ch = Channel(

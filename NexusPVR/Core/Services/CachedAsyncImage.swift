@@ -15,10 +15,10 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     let placeholder: () -> Placeholder
     /// Shown when there is no URL or the image can't be loaded. Nil keeps the
     /// generic TV glyph.
-    let fallback: (() -> AnyView)?
+    private var fallback: (() -> AnyView)?
 
     @State private var loadedImage: PlatformImage?
-    @State private var isLoading = false
+    @State private var loadingURL: URL?
     @State private var loadFailed = false
 
     private let imageCache: any ImageCaching
@@ -35,7 +35,6 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         self.imageCache = imageCache
         self.content = content
         self.placeholder = placeholder
-        self.fallback = nil
     }
 
     init<Fallback: View>(
@@ -46,11 +45,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         @ViewBuilder placeholder: @escaping () -> Placeholder,
         @ViewBuilder fallback: @escaping () -> Fallback
     ) {
-        self.url = url
-        self.maxPixels = maxPixels
-        self.imageCache = imageCache
-        self.content = content
-        self.placeholder = placeholder
+        self.init(url: url, maxPixels: maxPixels, imageCache: imageCache, content: content, placeholder: placeholder)
         self.fallback = { AnyView(fallback()) }
     }
 
@@ -63,10 +58,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 content(Image(uiImage: image))
                 #endif
             } else if url != nil && !loadFailed {
-                placeholder()
-                    .onAppear {
-                        loadImage()
-                    }
+                placeholder().onAppear(perform: loadImage)
             } else if let fallback {
                 fallback()
             } else {
@@ -76,62 +68,34 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                     .foregroundColor(.secondary)
             }
         }
-        .onChange(of: url) { newURL in
+        .onChange(of: url) {
             // Row views are reused (especially on tvOS). Reset state when URL changes
             // so logos don't stick from the previous channel.
             loadedImage = nil
             loadFailed = false
-            isLoading = false
-
-            guard let newURL else { return }
-            if let cached = imageCache.image(for: newURL, maxPixels: maxPixels) {
-                loadedImage = cached
-            } else {
-                loadImage()
-            }
+            loadingURL = nil
+            loadImage()
         }
     }
 
     private func loadImage() {
-        guard let url = url, !isLoading else { return }
-        let requestedURL = url
-        let maxPixels = maxPixels
-
-        // Check cache first
-        if let cached = imageCache.image(for: requestedURL, maxPixels: maxPixels) {
+        guard let url, loadingURL != url else { return }
+        if let cached = imageCache.image(for: url, maxPixels: maxPixels) {
             loadedImage = cached
             return
         }
-
-        isLoading = true
-
+        loadingURL = url
         Task {
-            do {
-                let (data, _) = try await URLSession.shared.data(from: requestedURL)
-                let decoded = await Task.detached(priority: .userInitiated) {
-                    ImageDecoder.decode(data, maxPixels: maxPixels)
-                }.value
-                if let image = decoded {
-                    imageCache.setImage(image, for: requestedURL, maxPixels: maxPixels)
-                    await MainActor.run {
-                        guard self.url == requestedURL else { return }
-                        loadedImage = image
-                        isLoading = false
-                    }
-                } else {
-                    await MainActor.run {
-                        guard self.url == requestedURL else { return }
-                        isLoading = false
-                        loadFailed = true
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    guard self.url == requestedURL else { return }
-                    isLoading = false
-                    loadFailed = true
-                }
-            }
+            let data = try? await URLSession.shared.data(from: url).0
+            let image = await Task.detached(priority: .userInitiated) { [maxPixels] in
+                data.flatMap { ImageDecoder.decode($0, maxPixels: maxPixels) }
+            }.value
+            if let image { imageCache.setImage(image, for: url, maxPixels: maxPixels) }
+            // The row may show something else by now.
+            guard loadingURL == url else { return }
+            loadedImage = image
+            loadFailed = image == nil
+            loadingURL = nil
         }
     }
 }

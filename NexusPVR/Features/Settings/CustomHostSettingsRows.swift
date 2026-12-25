@@ -2,53 +2,22 @@
 //  CustomHostSettingsRows.swift
 //  PVR Client
 //
-//  Custom host field and mode picker for the Settings server section (#165).
+//  The custom host in Settings > Server. Changes are applied when a field loses
+//  focus or Return is pressed, and at once for the mode.
 //
 
-#if !os(tvOS)
 import SwiftUI
 
-/// Edits the optional custom host in place, without unlinking the server.
-///
-/// Changes are applied when the field loses focus or Return is pressed, and
-/// immediately for the mode picker. Both addresses reach the same server, so the
-/// session is kept (`updateCustomHost(_:mode:)`).
+#if !os(tvOS)
 struct CustomHostSettingsRows: View {
     @EnvironmentObject private var client: PVRClient
-
-    @State private var hostText = ""
-    @State private var wiFiSSID = ""
-    @State private var mode: CustomHostMode = .cellularOnly
-    @State private var validationError: String?
-    @State private var hasLoaded = false
+    @StateObject private var model = CustomHostViewModel()
     @FocusState private var isHostFocused: Bool
     @FocusState private var isWiFiFocused: Bool
 
     var body: some View {
-        #if !os(tvOS)
-        midnightRows
-            .onAppear(perform: load)
-            .onChange(of: isHostFocused) { focused in
-                if !focused { apply() }
-            }
-            .onChange(of: isWiFiFocused) { focused in
-                if !focused { apply() }
-            }
-            .onChange(of: mode) { _ in
-                apply()
-            }
-        #else
-        listRows
-        #endif
-    }
-
-    #if !os(tvOS)
-    /// The same controls laid out as Midnight Settings rows (macOS, iOS).
-    @ViewBuilder
-    private var midnightRows: some View {
-        MacSettingsRow(title: "Custom Host", subtitle: validationError) {
-            TextField("https://pvr.example.com", text: $hostText)
-                .textFieldStyle(.plain)
+        SettingsRow(title: "Custom Host", subtitle: model.error) {
+            TextField("https://pvr.example.com", text: $model.host)
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .foregroundStyle(MidnightPalette.ink)
                 .multilineTextAlignment(.trailing)
@@ -62,29 +31,21 @@ struct CustomHostSettingsRows: View {
                 #endif
                 .autocorrectionDisabled()
                 .focused($isHostFocused)
-                .onSubmit { apply() }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(MidnightPalette.inputBg)
-                .overlay {
-                    Rectangle().strokeBorder(isHostFocused ? MidnightPalette.accent : MidnightPalette.line, lineWidth: 1)
-                }
+                .onSubmit(apply)
+                .midnightField(isFocused: isHostFocused)
                 .accessibilityIdentifier("custom-host-field")
         }
-        MacSettingsRow(title: "Use Custom Host", subtitle: description) {
-            MidnightPicker(
-                title: "Use Custom Host",
-                selection: $mode,
-                options: CustomHostMode.allCases.map { ($0.label, $0) }
-            )
-            .disabled(!hasHostText)
-            .opacity(hasHostText ? 1 : 0.45)
-            .accessibilityIdentifier("custom-host-mode-picker")
-        }
-        if mode == .outsideWiFiNetwork {
-            MacSettingsRow(title: "Wi-Fi Network", subtitle: "Saved on this device. Match the name exactly, including case and spaces.") {
-                TextField("My Home Wi-Fi", text: $wiFiSSID)
-                    .textFieldStyle(.plain)
+        .onAppear { model.load(from: client.config) }
+        .onChange(of: isHostFocused) { if !isHostFocused { apply() } }
+
+        SettingsPicker("Use Custom Host", subtitle: summary, selection: $model.mode, label: \.label,
+                       identifier: "custom-host-mode-picker")
+            .disabled(!model.hasHost)
+            .onChange(of: model.mode, apply)
+
+        if model.mode == .outsideWiFiNetwork {
+            SettingsRow(title: "Wi-Fi Network", subtitle: "Saved on this device. Match the name exactly, including case and spaces.") {
+                TextField("My Home Wi-Fi", text: $model.wiFiSSID)
                     .multilineTextAlignment(.trailing)
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -92,75 +53,29 @@ struct CustomHostSettingsRows: View {
                     #endif
                     .autocorrectionDisabled()
                     .focused($isWiFiFocused)
-                    .onSubmit { apply() }
+                    .onSubmit(apply)
                     .frame(maxWidth: 220)
-                    .padding(8)
-                    .background(MidnightPalette.inputBg)
+                    .midnightField(isFocused: isWiFiFocused)
                     .accessibilityIdentifier("custom-host-wifi-field")
             }
-            MacSettingsRow(title: "Wi-Fi Name Access", subtitle: "Allow Location access in system Settings (Precise Location on iPhone/iPad). Wi-Fi names may be unavailable due to permissions, VPNs, or platform restrictions; the custom host is used then.") {
+            .onChange(of: isWiFiFocused) { if !isWiFiFocused { apply() } }
+            SettingsRow(title: "Wi-Fi Name Access", subtitle: "Allow Location access in system Settings (Precise Location on iPhone/iPad). Wi-Fi names may be unavailable due to permissions, VPNs, or platform restrictions; the custom host is used then.") {
                 Button("Allow Wi-Fi Name Access") { WiFiNamePermission.shared.request() }
                     .accessibilityIdentifier("custom-host-wifi-permission")
             }
         }
     }
-    #endif
 
-    @ViewBuilder
-    private var listRows: some View {
-        HStack {
-            Text("Custom Host")
-                .foregroundStyle(Theme.textSecondary)
-            Spacer()
-            TextField("https://pvr.example.com", text: $hostText)
-                .multilineTextAlignment(.trailing)
-                #if os(iOS)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .submitLabel(.done)
-                #endif
-                .autocorrectionDisabled()
-                .focused($isHostFocused)
-                .onSubmit { apply() }
-                .accessibilityIdentifier("custom-host-field")
-        }
-
-        if let validationError {
-            Text(validationError)
-                .font(.caption)
-                .foregroundStyle(Theme.error)
-        }
-
-        Picker("Use Custom Host", selection: $mode) {
-            ForEach(CustomHostMode.allCases) { mode in
-                Text(mode.label).tag(mode)
-            }
-        }
-        .disabled(!hasHostText)
-        .accessibilityIdentifier("custom-host-mode-picker")
-
-        Text(description)
-            .font(.caption)
-            .foregroundStyle(Theme.textTertiary)
-            .onAppear(perform: load)
-            .onChange(of: isHostFocused) { focused in
-                if !focused { apply() }
-            }
-            .onChange(of: mode) { _ in
-                apply()
-            }
+    private func apply() {
+        model.apply(to: client)
     }
 
-    private var hasHostText: Bool {
-        !hostText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var description: String {
-        guard hasHostText else {
+    private var summary: String {
+        guard model.hasHost else {
             return "Optional second address for this server, such as its public URL. "
                 + "Edit it at any time without unlinking."
         }
-        switch mode {
+        switch model.mode {
         case .cellularOnly:
             #if os(macOS)
             return "Used while this Mac is on an iPhone hotspot; the address above is used on "
@@ -176,33 +91,6 @@ struct CustomHostSettingsRows: View {
                 + "An empty or unreadable Wi-Fi name uses the custom host. Apple TV uses the "
                 + "address above. Applies to the next request or stream."
         }
-    }
-
-    private func load() {
-        guard !hasLoaded else { return }
-        hostText = client.config.customHost
-        mode = client.config.customHostMode
-        wiFiSSID = client.config.customHostWiFiSSID
-        hasLoaded = true
-    }
-
-    private func apply() {
-        guard hasLoaded else { return }
-        let trimmed = hostText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let error = ServerConfig.customHostValidationError(trimmed) {
-            // Keep the last working address: a broken one would silently break
-            // every request on the route it covers.
-            validationError = error
-            return
-        }
-        validationError = nil
-        hostText = trimmed
-
-        let current = client.config
-        guard trimmed != current.customHost || mode != current.customHostMode
-            || !wiFiSSID.utf8.elementsEqual(current.customHostWiFiSSID.utf8) else { return }
-        client.updateCustomHost(trimmed, mode: mode, wiFiSSID: wiFiSSID)
-        client.config.save()
     }
 }
 #endif

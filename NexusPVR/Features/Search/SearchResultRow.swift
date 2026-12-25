@@ -1,522 +1,220 @@
 //
 //  SearchResultRow.swift
-//  NexusPVR
+//  PVR Client
 //
-//  Row displaying a search result with channel icon and record button
+//  A program found by a search, or in a channel's catch-up. On tvOS the whole
+//  row is one button, which does what its label says.
 //
 
 import SwiftUI
 
-private func normalizeProgramName(_ name: String) -> String {
-    name
-        .replacingOccurrences(of: " \u{1d3a}\u{1d49}\u{02b7}", with: "")
-        .lowercased()
-        .split(separator: " ")
-        .joined(separator: " ")
-        .trimmingCharacters(in: .whitespaces)
-}
-
-private func programNamesAreEqual(_ name1: String, _ name2: String) -> Bool {
-    normalizeProgramName(name1) == normalizeProgramName(name2)
-}
-
 struct SearchResultRow: View {
     @EnvironmentObject private var client: PVRClient
     @EnvironmentObject private var appState: AppState
+    @StateObject private var viewModel: ProgramRowViewModel
+    private let onRecordingChanged: () -> Void
+    private let onShowDetails: (ProgramDetail) -> Void
 
-    let program: Program
-    let channel: Channel
-    var onRecordingChanged: (() -> Void)? = nil
-    var onShowDetails: ((Int?, Recording?) -> Void)? = nil
-
-    @State private var isScheduled = false
-    @State private var isRecording = false
-    @State private var existingRecordingId: Int?
-    @State private var isProcessing = false
-    @State private var existingRecording: Recording?
-    @State private var earlierScheduled: Recording?
-
-    #if DISPATCHERPVR
-    /// Whether this program can be requested via Dispatcharr catch-up (#119)
-    /// — see `CatchupAvailability.isAvailable`.
-    private var catchupAvailable: Bool {
-        CatchupAvailability.isAvailable(
-            program: program,
-            channelIsCatchup: channel.isCatchup,
-            catchupDays: channel.catchupDays
-        )
+    init(
+        _ result: MatchingProgram,
+        onRecordingChanged: @escaping () -> Void,
+        onShowDetails: @escaping (ProgramDetail) -> Void
+    ) {
+        _viewModel = StateObject(wrappedValue: ProgramRowViewModel(program: result.program, channel: result.channel))
+        self.onRecordingChanged = onRecordingChanged
+        self.onShowDetails = onShowDetails
     }
-    #else
-    private var catchupAvailable: Bool { false }
-    #endif
+
+    private var program: Program { viewModel.program }
+    private var channel: Channel { viewModel.channel }
+    private var hasCatchup: Bool { channel.hasCatchup(of: program) }
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.spacingMD) {
-            // Channel icon
-            CachedAsyncImage(url: try? client.channelIconURL(channelId: channel.id)) { image in
-                image
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-            } placeholder: {
-                Image(systemName: "tv")
-                    .font(.title2)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .frame(width: 48, height: 48)
-
-            // Content area
-            VStack(alignment: .leading, spacing: Theme.spacingXS) {
-                // Live indicator
-                if program.isCurrentlyAiring {
-                    Label("Live", systemImage: "circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(Theme.accent)
-                }
-
-                // Program title
-                HStack(spacing: 6) {
-                    Text(program.cleanName)
-                        .font(.headline)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(2)
-                    Spacer()
-                    if program.shouldShowLiveBadge { LiveBadge() }
-                    if program.shouldShowNewBadge && !catchupAvailable { NewBadge() }
-                    if catchupAvailable { CatchupBadge() }
-                }
-
-                // Description snippet
-                if let desc = program.desc, !desc.isEmpty {
-                    Text(desc)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
-                }
-
-                // Channel name and time
-                HStack {
-                    Text(channel.name)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-
-                    Spacer()
-
-                    // Action button
-                    if !program.hasEnded && appState.showsRecordings {
-                        Button {
-                            toggleRecording()
-                        } label: {
-                            HStack(spacing: 4) {
-                                if isProcessing {
-                                    ProgressView()
-                                        .scaleEffect(0.8)
-                                } else if isRecording {
-                                    Image(systemName: "record.circle")
-                                        .foregroundStyle(Theme.recording)
-                                    Text("Recording")
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.recording)
-                                } else if isScheduled {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(Theme.success)
-                                    Text("Scheduled")
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.textSecondary)
-                                } else {
-                                    Image(systemName: "record.circle")
-                                        .foregroundStyle(Theme.accent)
-                                    Text("Record")
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.accent)
-                                }
-                            }
-                            .padding(.horizontal, Theme.spacingSM)
-                            .padding(.vertical, Theme.spacingXS)
-                            .background(isRecording ? Theme.recording.opacity(0.1) : isScheduled ? Theme.success.opacity(0.1) : Theme.accent.opacity(0.1))
-                            .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isProcessing)
-                    }
-                }
-
-                // Date and already recorded/scheduled info
-                HStack {
-                    Text("\(program.startDate, style: .date) at \(program.startDate, style: .time)")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textTertiary)
-
-                    Spacer()
-
-                    if let existing = existingRecording {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle")
-                            Text("Already recorded \(existing.startDate ?? Date(), style: .time)")
-                        }
-                        .font(.caption)
-                        .foregroundStyle(Theme.warning)
-                    } else if let earlier = earlierScheduled {
-                        HStack(spacing: 4) {
-                            Image(systemName: "clock.badge.checkmark")
-                            Text("Scheduled \(earlier.startDate ?? Date(), style: .time)")
-                        }
-                        .font(.caption)
-                        .foregroundStyle(Theme.success)
-                    }
+        row
+            .accessibilityIdentifier("search-result-\(program.id)")
+            .task {
+                if appState.showsRecordings {
+                    await viewModel.checkIfScheduled(using: client)
                 }
             }
-        }
-        .padding(.vertical, Theme.spacingSM)
-        .contentShape(Rectangle())
-        .accessibilityIdentifier("search-result-\(program.id)")
-        .onTapGesture {
-            onShowDetails?(existingRecordingId, existingRecording)
-        }
-        .task {
-            if appState.showsRecordings {
-                await checkIfScheduled()
-            }
-        }
     }
 
-    private func checkIfScheduled() async {
-        do {
-            let (completed, recording, scheduled) = try await client.getAllRecordings()
-            let allRecordings = completed + recording + scheduled
-
-            if let rec = allRecordings.first(where: { $0.epgEventId == program.id }) {
-                isScheduled = true
-                isRecording = rec.recordingStatus == .recording
-                existingRecordingId = rec.id
-            }
-
-            let cutoff = Date().addingTimeInterval(-48 * 3600)
-            if let existing = completed.first(where: { recording in
-                programNamesAreEqual(recording.name, program.name) &&
-                recording.recordingStatus == .ready &&
-                (recording.startDate ?? .distantPast) > cutoff
-            }) {
-                existingRecording = existing
-            }
-
-            if let earlier = scheduled.first(where: { recording in
-                programNamesAreEqual(recording.name, program.name) &&
-                recording.epgEventId != program.id &&
-                (recording.startTime ?? 0) < program.start &&
-                recording.recordingStatus == .pending
-            }) {
-                earlierScheduled = earlier
-            }
-        } catch {
-            // Silently fail
-        }
-    }
-
-    private func toggleRecording() {
-        isProcessing = true
-
-        Task {
-            do {
-                if isScheduled, let recordingId = existingRecordingId {
-                    try await client.cancelRecording(recordingId: recordingId)
-                    isScheduled = false
-                    existingRecordingId = nil
-                } else {
-                    try await client.scheduleRecording(program: program, channel: channel)
-                    isScheduled = true
-                    await checkIfScheduled()
-                }
-                isProcessing = false
-                onRecordingChanged?()
-            } catch {
-                isProcessing = false
-            }
-        }
-    }
-}
-
-// MARK: - tvOS
-
-#if os(tvOS)
-struct SearchResultRowTV: View {
-    @EnvironmentObject private var client: PVRClient
-    @EnvironmentObject private var appState: AppState
-
-    let program: Program
-    let channel: Channel
-    var onRecordingChanged: (() -> Void)? = nil
-    var onShowDetails: (() -> Void)? = nil
-
-    @State private var isScheduled = false
-    @State private var isRecording = false
-    @State private var existingRecordingId: Int?
-    @State private var isProcessing = false
-    @State private var existingRecording: Recording?
-    @State private var earlierScheduled: Recording?
-
-    private var canRecord: Bool { appState.showsRecordings }
-
-    #if DISPATCHERPVR
-    /// Whether this program can be requested via Dispatcharr catch-up (#119)
-    /// — see `CatchupAvailability.isAvailable`.
-    private var catchupAvailable: Bool {
-        CatchupAvailability.isAvailable(
-            program: program,
-            channelIsCatchup: channel.isCatchup,
-            catchupDays: channel.catchupDays
-        )
-    }
-    #else
-    private var catchupAvailable: Bool { false }
-    #endif
-
-    private var actionLabel: String {
-        if !canRecord && !program.hasEnded {
-            return "Details"
-        } else if isRecording {
-            return "Recording"
-        } else if isScheduled {
-            return "Scheduled"
-        } else if program.hasEnded {
-            if existingRecording != nil { return "Watch Recording" }
-            if catchupAvailable { return "Watch Catch-up" }
-            return "Ended"
-        } else {
-            return "Record"
-        }
-    }
-
-    private var actionIcon: String {
-        if !canRecord && !program.hasEnded {
-            return "info.circle"
-        } else if isRecording {
-            return "record.circle"
-        } else if isScheduled {
-            return "checkmark.circle.fill"
-        } else if program.hasEnded {
-            if existingRecording != nil || catchupAvailable { return "play.circle.fill" }
-            return "clock"
-        } else {
-            return "record.circle"
-        }
-    }
-
-    private var actionColor: Color {
-        if isRecording {
-            return Theme.recording
-        } else if isScheduled {
-            return Theme.success
-        } else if program.hasEnded {
-            if existingRecording != nil { return Theme.accent }
-            if catchupAvailable { return Theme.catchup }
-            return Theme.textTertiary
-        } else {
-            return Theme.accent
-        }
-    }
-
-    /// Selecting a catch-up-eligible program opens Details rather than
-    /// minting a session directly here — ProgramDetailView already owns
-    /// that flow (#119) and there's no reason for a second entry point.
-    private var isActionable: Bool {
-        existingRecording != nil || catchupAvailable || !program.hasEnded
-    }
-
-    var body: some View {
-        Button {
-            performAction()
+    #if os(tvOS)
+    private var row: some View {
+        let action = tvAction
+        return Button {
+            guard !viewModel.isProcessing else { return }
+            action.perform()
         } label: {
-            HStack(alignment: .center, spacing: Theme.spacingLG) {
-                // Channel icon
-                CachedAsyncImage(url: try? client.channelIconURL(channelId: channel.id)) { image in
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                } placeholder: {
-                    Image(systemName: "tv")
-                        .font(.tvScaled(size: 32))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                .frame(width: 80, height: 80)
-
-                // Program info
+            HStack(spacing: Theme.spacingLG) {
+                icon(size: 80)
                 VStack(alignment: .leading, spacing: Theme.spacingSM) {
-                    if program.isCurrentlyAiring {
-                        Label("Live", systemImage: "circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(Theme.accent)
-                    }
-
-                    HStack(spacing: 6) {
-                        Text(program.cleanName)
-                            .font(.headline)
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Spacer()
-                        if program.shouldShowLiveBadge { LiveBadge() }
-                        if program.shouldShowNewBadge && !catchupAvailable { NewBadge() }
-                        if catchupAvailable { CatchupBadge() }
-                    }
-
-                    if let desc = program.desc, !desc.isEmpty {
-                        Text(desc)
-                            .font(.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(2)
-                    }
-
+                    summary
                     HStack(spacing: Theme.spacingMD) {
                         Label(channel.name, systemImage: "tv")
-                            .font(.caption)
-                            .foregroundStyle(Theme.textTertiary)
-
-                        Label {
-                            Text("\(program.startDate, style: .date) at \(program.startDate, style: .time)")
-                        } icon: {
-                            Image(systemName: "clock")
-                        }
-                        .font(.caption)
-                        .foregroundStyle(Theme.textTertiary)
+                        Label { airDate } icon: { Image(systemName: "clock") }
                     }
-
-                    if let existing = existingRecording {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle")
-                            Text("Already recorded \(existing.startDate ?? Date(), style: .time)")
-                        }
-                        .font(.caption2)
-                        .foregroundStyle(Theme.warning)
-                    } else if let earlier = earlierScheduled {
-                        HStack(spacing: 4) {
-                            Image(systemName: "clock.badge.checkmark")
-                            Text("Already scheduled at \(earlier.startDate ?? Date(), style: .time) on \(earlier.startDate ?? Date(), style: .date)")
-                        }
-                        .font(.caption2)
-                        .foregroundStyle(Theme.success)
-                    }
+                    .font(.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                    note
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                // Action label
-                HStack(spacing: 8) {
-                    if isProcessing {
-                        ProgressView()
-                    } else {
-                        Image(systemName: actionIcon)
-                        Text(actionLabel)
-                    }
-                }
-                .font(.callout)
-                .fontWeight(.medium)
-                .foregroundStyle(actionColor)
-                .padding(.horizontal, Theme.spacingLG)
-                .padding(.vertical, Theme.spacingMD)
+                actionLabel(action.label)
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, Theme.spacingLG)
+                    .padding(.vertical, Theme.spacingMD)
             }
             .padding()
         }
         .buttonStyle(.card)
         .contextMenu {
-            Button {
-                onShowDetails?()
-            } label: {
-                Label("Details", systemImage: "info.circle")
-            }
+            Button("Details", systemImage: "info.circle", action: showDetails)
         }
-        .disabled(!isActionable || isProcessing)
-        .task {
-            if appState.showsRecordings {
-                await checkIfScheduled()
-            }
-        }
+        .disabled(!action.isEnabled || viewModel.isProcessing)
     }
 
-    private func performAction() {
+    /// Selecting a program from the archive opens its details, which own that
+    /// playback (#119).
+    private var tvAction: (label: ProgramRowAction, isEnabled: Bool, perform: () -> Void) {
         if !program.hasEnded {
-            if canRecord {
-                toggleRecording()
-            } else {
-                onShowDetails?()
+            return appState.showsRecordings
+                ? (recordAction, true, toggleRecording)
+                : (ProgramRowAction(title: "Details", systemImage: "info.circle"), true, showDetails)
+        }
+        let perform: (() -> Void)? = viewModel.existingRecording.map { recording in
+            { Task { try? await appState.play(recording, using: client) } }
+        }
+        if viewModel.isScheduled {
+            return (recordAction, perform != nil || hasCatchup, perform ?? showDetails)
+        } else if let perform {
+            return (ProgramRowAction(title: "Watch Recording", systemImage: "play.circle.fill"), true, perform)
+        } else if hasCatchup {
+            let label = ProgramRowAction(title: "Watch Catch-up", systemImage: "play.circle.fill", color: Theme.catchup)
+            return (label, true, showDetails)
+        }
+        return (ProgramRowAction(title: "Ended", systemImage: "clock", color: Theme.textTertiary), false, {})
+    }
+    #else
+    private var row: some View {
+        HStack(spacing: Theme.spacingMD) {
+            icon(size: 48)
+            VStack(alignment: .leading, spacing: Theme.spacingXS) {
+                summary
+                HStack {
+                    Text(channel.name)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                    Spacer()
+                    if !program.hasEnded && appState.showsRecordings { recordButton }
+                }
+                airDate
+                    .font(.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                note
             }
-        } else if let existing = existingRecording {
-            playExistingRecording(existing)
-        } else if catchupAvailable {
-            onShowDetails?()
+        }
+        .padding(.vertical, Theme.spacingSM)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: showDetails)
+    }
+
+    private var recordButton: some View {
+        Button(action: toggleRecording) {
+            actionLabel(recordAction)
+                .font(.caption)
+                .padding(.horizontal, Theme.spacingSM)
+                .padding(.vertical, Theme.spacingXS)
+                .background(recordAction.color.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.isProcessing)
+    }
+    #endif
+
+    // MARK: - Shared parts
+
+    private func icon(size: CGFloat) -> some View {
+        CachedAsyncImage(url: try? client.channelIconURL(channelId: channel.id)) { image in
+            image.resizable().scaledToFit()
+        } placeholder: {
+            Image(systemName: "tv")
+                .font(.tvScaled(size: size * 0.45))
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .frame(width: size, height: size)
+    }
+
+    @ViewBuilder
+    private var summary: some View {
+        if program.isCurrentlyAiring {
+            Label("Live", systemImage: "circle.fill")
+                .font(.caption)
+                .foregroundStyle(Theme.accent)
+        }
+        HStack(spacing: 6) {
+            Text(program.cleanName)
+                .font(.headline)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            Spacer()
+            if program.shouldShowLiveBadge { StatusBadge.live() }
+            if hasCatchup {
+                StatusBadge.catchup()
+            } else if program.shouldShowNewBadge {
+                StatusBadge.new()
+            }
+        }
+        if let description = program.desc?.nonEmpty {
+            Text(description)
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(2)
         }
     }
 
-    private func checkIfScheduled() async {
-        do {
-            let (completed, recording, scheduled) = try await client.getAllRecordings()
-            let allRecordings = completed + recording + scheduled
+    private var airDate: Text {
+        Text("\(program.startDate, style: .date) at \(program.startDate, style: .time)")
+    }
 
-            if let rec = allRecordings.first(where: { $0.epgEventId == program.id }) {
-                isScheduled = true
-                isRecording = rec.recordingStatus == .recording
-                existingRecordingId = rec.id
-            }
-
-            let cutoff2 = Date().addingTimeInterval(-48 * 3600)
-            if let existing = completed.first(where: { recording in
-                programNamesAreEqual(recording.name, program.name) && recording.recordingStatus == .ready &&
-                (recording.startDate ?? .distantPast) > cutoff2
-            }) {
-                existingRecording = existing
-            }
-
-            if let earlier = scheduled.first(where: { recording in
-                programNamesAreEqual(recording.name, program.name) &&
-                recording.epgEventId != program.id &&
-                (recording.startTime ?? 0) < program.start &&
-                recording.recordingStatus == .pending
-            }) {
-                earlierScheduled = earlier
-            }
-        } catch {
-            // Silently fail
+    @ViewBuilder
+    private var note: some View {
+        if let note = viewModel.earlierRecordingNote {
+            let isRecorded = viewModel.existingRecording != nil
+            Label(note, systemImage: isRecorded ? "checkmark.circle" : "clock.badge.checkmark")
+                .font(.caption)
+                .foregroundStyle(isRecorded ? Theme.warning : Theme.success)
         }
+    }
+
+    private var recordAction: ProgramRowAction {
+        if viewModel.isRecording {
+            ProgramRowAction(title: "Recording", systemImage: "record.circle", color: Theme.recording)
+        } else if viewModel.isScheduled {
+            ProgramRowAction(title: "Scheduled", systemImage: "checkmark.circle.fill", color: Theme.success)
+        } else {
+            ProgramRowAction(title: "Record", systemImage: "record.circle")
+        }
+    }
+
+    private func actionLabel(_ action: ProgramRowAction) -> some View {
+        HStack(spacing: Theme.spacingXS) {
+            if viewModel.isProcessing {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: action.systemImage)
+                Text(action.title)
+            }
+        }
+        .foregroundStyle(action.color)
     }
 
     private func toggleRecording() {
-        isProcessing = true
-        Task {
-            do {
-                if isScheduled, let recordingId = existingRecordingId {
-                    try await client.cancelRecording(recordingId: recordingId)
-                    isScheduled = false
-                    existingRecordingId = nil
-                } else {
-                    try await client.scheduleRecording(program: program, channel: channel)
-                    isScheduled = true
-                    await checkIfScheduled()
-                }
-                isProcessing = false
-                onRecordingChanged?()
-            } catch {
-                isProcessing = false
-            }
-        }
+        viewModel.toggleRecording(using: client, onChanged: onRecordingChanged)
     }
 
-    private func playExistingRecording(_ recording: Recording) {
-        Task {
-            do {
-                let url = try await appState.preparingStream {
-
-                    try await client.recordingStreamURL(recordingId: recording.id)
-
-                }
-                appState.playStream(
-                    url: url,
-                    title: recording.name,
-                    recordingId: recording.id,
-                    resumePosition: recording.playbackPosition
-                )
-            } catch {
-                // Silently fail
-            }
-        }
+    private func showDetails() {
+        onShowDetails(viewModel.detail)
     }
 }
-#endif

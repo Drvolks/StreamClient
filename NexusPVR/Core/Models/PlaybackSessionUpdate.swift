@@ -11,12 +11,6 @@ import Foundation
 /// to `NetworkEventLogging.logPlayback(_:)`.
 nonisolated struct PlaybackSessionUpdate: Sendable, Equatable {
     let sessionId: UUID
-    let timestamp: Date
+    var timestamp = Date()
     let kind: PlaybackSessionUpdateKind
-
-    init(sessionId: UUID, timestamp: Date = Date(), kind: PlaybackSessionUpdateKind) {
-        self.sessionId = sessionId
-        self.timestamp = timestamp
-        self.kind = kind
-    }
 }

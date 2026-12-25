@@ -163,4 +163,26 @@ struct OutputProfileTests {
         #expect(decoded.streamQuality == .original)
         #expect(decoded.outputProfileId == 3)
     }
+
+    // MARK: - Settings
+
+    @Test("Settings lists Original, the server's profiles, and a saved one that is gone")
+    func choices() {
+        let available = [DispatcharrOutputProfile(id: 3, name: "Apple TV")]
+        #expect(DispatcharrOutputProfile.choices(selected: 3, available: available).map(\.label) == ["Original", "Apple TV"])
+        #expect(DispatcharrOutputProfile.choices(selected: 8, available: available).map(\.value) == [nil, 3, 8])
+        #expect(DispatcharrOutputProfile.choices(selected: 8, available: nil).last?.label == "Profile #8 (unavailable)")
+    }
+
+    @Test("Settings explains what the selected profile does")
+    func summaries() {
+        let available = [DispatcharrOutputProfile(id: 3, name: "Apple TV")]
+        let texts = [
+            DispatcharrOutputProfile.summary(selected: nil, available: available),
+            DispatcharrOutputProfile.summary(selected: 3, available: available),
+            DispatcharrOutputProfile.summary(selected: 8, available: available),
+            DispatcharrOutputProfile.summary(selected: 3, available: nil)
+        ]
+        #expect(Set(texts).count == texts.count)
+    }
 }

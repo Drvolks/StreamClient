@@ -61,10 +61,6 @@ actor DownloadStore {
         return directory
     }
 
-    func mediaURL(for item: DownloadItem) throws -> URL {
-        try directory().appendingPathComponent(item.fileName)
-    }
-
     /// Writes (or rewrites) an item's sidecar.
     func save(_ item: DownloadItem) throws {
         let url = try directory().appendingPathComponent(item.metadataFileName)

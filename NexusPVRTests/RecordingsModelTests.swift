@@ -20,20 +20,19 @@ struct RecordingsModelTests {
 
     @Test("RecordingsSeriesSummary id equals name")
     func summaryId() {
-        let summary = RecordingsSeriesSummary(name: "Test", active: [], completed: [], scheduled: [], bannerURL: nil)
+        let summary = RecordingsSeriesSummary(name: "Test", active: [], completed: [], scheduled: [])
         #expect(summary.id == "Test")
     }
 
-    @Test("RecordingsSeriesSummary totalCount sums all categories")
-    func summaryTotalCount() {
+    @Test("RecordingsSeriesSummary all lists every category, recording now first")
+    func summaryAll() {
         let summary = RecordingsSeriesSummary(
             name: "Show",
             active: [rec(id: 1, name: "E1", status: .recording)],
             completed: [rec(id: 2, name: "E2", status: .ready), rec(id: 3, name: "E3", status: .ready)],
-            scheduled: [rec(id: 4, name: "E4", status: .pending)],
-            bannerURL: nil
+            scheduled: [rec(id: 4, name: "E4", status: .pending)]
         )
-        #expect(summary.totalCount == 4)
+        #expect(summary.all.map(\.id) == [1, 2, 3, 4])
     }
 
     @Test("RecordingsSeriesSummary unwatchedCount counts unwatched completed")
@@ -44,28 +43,41 @@ struct RecordingsModelTests {
             name: "Show",
             active: [],
             completed: [watched, unwatched],
-            scheduled: [],
-            bannerURL: nil
+            scheduled: []
         )
         #expect(summary.unwatchedCount == 1)
     }
 
-    @Test("RecordingsSeriesSummary bannerURL stored")
+    @Test("RecordingsSeriesSummary bannerURL is the first recording's that has one")
     func summaryBannerURL() {
+        var withBanner = rec(id: 2, name: "E2", status: .ready)
+        withBanner.seriesBannerURL = "http://example.com/banner.jpg"
+        let completed = [rec(id: 1, name: "E1", status: .ready), withBanner]
+        #expect(RecordingsSeriesSummary(name: "Show", active: [], completed: completed, scheduled: []).bannerURL
+            == "http://example.com/banner.jpg")
+        #expect(RecordingsSeriesSummary(name: "Show", active: [], completed: [], scheduled: []).bannerURL == nil)
+    }
+
+    @Test("RecordingsSeriesSummary counts leave out what there is none of")
+    func summaryCounts() {
         let summary = RecordingsSeriesSummary(
             name: "Show",
             active: [],
-            completed: [],
-            scheduled: [],
-            bannerURL: "http://example.com/banner.jpg"
+            completed: [rec(id: 1, name: "E1", status: .ready)],
+            scheduled: [rec(id: 2, name: "E2", status: .pending)]
         )
-        #expect(summary.bannerURL == "http://example.com/banner.jpg")
+        #expect(summary.counts(active: "recording") == "1 recorded · 1 scheduled")
+        #expect(summary.counts(showsUnwatched: true, active: "recording") == "1 recorded · 1 unwatched · 1 scheduled")
     }
 
-    @Test("RecordingsSeriesSummary bannerURL nil")
-    func summaryBannerURLNil() {
-        let summary = RecordingsSeriesSummary(name: "Show", active: [], completed: [], scheduled: [], bannerURL: nil)
-        #expect(summary.bannerURL == nil)
+    @Test("Cancelling a series uses its rule, or else its next episode")
+    func summaryRecurringId() {
+        let episode = rec(id: 7, name: "E1", status: .pending)
+        var ruled = rec(id: 8, name: "E2", status: .pending)
+        ruled.recurringParent = 42
+        #expect(RecordingsSeriesSummary(name: "S", active: [], completed: [], scheduled: [episode]).recurringId == 7)
+        #expect(RecordingsSeriesSummary(name: "S", active: [], completed: [], scheduled: [episode, ruled]).recurringId == 42)
+        #expect(RecordingsSeriesSummary(name: "S", active: [], completed: [episode], scheduled: []).recurringId == nil)
     }
 
     // MARK: - Recording.playbackPosition

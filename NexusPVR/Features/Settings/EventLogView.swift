@@ -2,22 +2,22 @@
 //  EventLogView.swift
 //  PVR Client
 //
-//  Network event log sub-page in Settings
+//  Network requests and playback sessions recorded for debugging
 //
 
 import SwiftUI
 
 struct EventLogView: View {
-    @EnvironmentObject private var appState: AppState
-    @Environment(\.dismiss) private var dismiss
-    @State private var showingCopied = false
     @State private var snapshot: [NetworkEvent] = []
     @State private var sessions: [UUID: PlaybackSession] = [:]
     @State private var filter: EventLogFilter = .all
     @State private var expandedEventIds: Set<UUID> = []
     #if os(tvOS)
+    @Environment(\.dismiss) private var dismiss
     @State private var selectedSession: PlaybackSession?
-    @State private var shareRequest: LogShareRequest?
+    @State private var export: LogExport?
+    #else
+    @State private var showsCopied = false
     #endif
     private let eventLog: NetworkEventLog
 
@@ -25,275 +25,148 @@ struct EventLogView: View {
         self.eventLog = eventLog
     }
 
+    var body: some View {
+        content
+            .onAppear(perform: reload)
+    }
+
+    private var currentExport: LogExport { .eventLog(events: snapshot, sessions: sessions) }
+
     private func reload() {
         snapshot = eventLog.events
         sessions = eventLog.sessions
     }
 
-    /// Newest first, narrowed by the filter.
-    private var visibleEvents: [NetworkEvent] {
-        snapshot.reversed().filter { filter.includes($0, session: session(for: $0)) }
+    private func clear() {
+        eventLog.clear()
+        reload()
     }
 
-    private func session(for event: NetworkEvent) -> PlaybackSession? {
-        event.sessionId.flatMap { sessions[$0] }
+    /// Newest first, narrowed by the filter, each with the playback session it
+    /// stands for.
+    private var entries: [(event: NetworkEvent, session: PlaybackSession?)] {
+        snapshot.reversed()
+            .map { event in (event, event.sessionId.flatMap { sessions[$0] }) }
+            .filter { filter.includes($0.event, session: $0.session) }
     }
 
-    private func toggleExpanded(_ event: NetworkEvent) {
-        if expandedEventIds.contains(event.id) {
-            expandedEventIds.remove(event.id)
-        } else {
-            expandedEventIds.insert(event.id)
+    @ViewBuilder
+    private var rows: some View {
+        let entries = entries
+        if entries.isEmpty {
+            Text(filter.emptyMessage)
+                .foregroundStyle(Theme.textTertiary)
+        }
+        ForEach(entries, id: \.event.id) { entry in
+            row(entry.event, session: entry.session)
         }
     }
 
-    var body: some View {
+    /// A playback session opens its log; a request shows its full error.
+    @ViewBuilder
+    private func row(_ event: NetworkEvent, session: PlaybackSession?) -> some View {
+        let label = EventLogRow(event: event, session: session, isExpanded: expandedEventIds.contains(event.id))
         #if os(tvOS)
-        tvOSContent
+        Button {
+            if let session { selectedSession = session } else { toggleExpanded(event) }
+        } label: { label }
+            .buttonStyle(TVLogRowButtonStyle())
         #else
-        listContent
-            .navigationTitle("Event Log")
+        if let session {
+            NavigationLink { PlaybackSessionDetailView(session: session) } label: { label }
+        } else {
+            Button { toggleExpanded(event) } label: { label.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+        }
         #endif
     }
 
-    // MARK: - iOS / macOS
+    private func toggleExpanded(_ event: NetworkEvent) {
+        expandedEventIds.formSymmetricDifference([event.id])
+    }
 
-    #if !os(tvOS)
-    private var listContent: some View {
+    #if os(tvOS)
+    private var content: some View {
+        VStack(spacing: 0) {
+            PageHeader(kicker: "Settings", title: "Event Log") {} trailing: {
+                ForEach(EventLogFilter.allCases) { option in
+                    Button { filter = option } label: {
+                        Text(option.label).tvPill(
+                            ink: filter == option ? MidnightPalette.fieldInk : MidnightPalette.ink,
+                            fill: filter == option ? MidnightPalette.accent : .clear
+                        )
+                    }
+                    .buttonStyle(TVMidnightButtonStyle())
+                }
+                if !snapshot.isEmpty {
+                    MidnightButton(title: "Share", systemImage: "qrcode") { export = currentExport }
+                    MidnightButton(title: "Clear", isDestructive: true, action: clear)
+                }
+            }
+            .focusSection()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.spacingSM) { rows }
+                    .padding(Theme.spacingLG)
+            }
+            .focusSection()
+        }
+        .onExitCommand { dismiss() }
+        .fullScreenCover(item: $selectedSession, content: PlaybackSessionDetailView.init)
+        .fullScreenCover(item: $export, content: TVLogShareView.init)
+    }
+    #else
+    private var content: some View {
         List {
             Section {
                 Picker("Show", selection: $filter) {
-                    ForEach(EventLogFilter.allCases) { option in
-                        Text(option.label).tag(option)
-                    }
+                    ForEach(EventLogFilter.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .accessibilityIdentifier("event-log-filter")
             }
-            Section {
-                if visibleEvents.isEmpty {
-                    Text(filter.emptyMessage)
-                        .foregroundStyle(Theme.textTertiary)
-                } else {
-                    ForEach(visibleEvents) { event in
-                        listRow(event)
-                    }
-                }
-            }
+            Section { rows }
         }
-        .onAppear { reload() }
         #if os(macOS)
-        .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .frame(maxWidth: 600)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
-        #elseif os(iOS)
+        #else
         .listStyle(.insetGrouped)
         .refreshable { reload() }
         #endif
+        .navigationTitle("Event Log")
         .toolbar {
             ToolbarItemGroup(placement: .automatic) {
                 #if os(macOS)
-                Button {
-                    reload()
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
+                Button("Refresh", systemImage: "arrow.clockwise", action: reload)
                 #endif
                 if !snapshot.isEmpty {
-                    ShareLink(
-                        item: EventLogExportFile.eventLog(events: snapshot, sessions: sessions),
-                        preview: SharePreview("Event Log")
-                    ) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-
-                    Button {
-                        copyLog()
-                    } label: {
-                        Label(showingCopied ? "Copied" : "Copy All", systemImage: showingCopied ? "checkmark" : "doc.on.doc")
-                    }
-
-                    Button(role: .destructive) {
-                        eventLog.clear()
-                        reload()
-                    } label: {
-                        Label("Clear", systemImage: "trash")
-                    }
+                    LogShareLink(export: currentExport)
+                    Button(
+                        showsCopied ? "Copied" : "Copy All", systemImage: showsCopied ? "checkmark" : "doc.on.doc",
+                        action: copyLog
+                    )
+                    Button("Clear", systemImage: "trash", role: .destructive, action: clear)
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func listRow(_ event: NetworkEvent) -> some View {
-        if let session = session(for: event) {
-            NavigationLink {
-                PlaybackSessionDetailView(session: session)
-            } label: {
-                EventLogRow(event: event, session: session)
-            }
-        } else {
-            Button {
-                toggleExpanded(event)
-            } label: {
-                EventLogRow(event: event, session: nil, isExpanded: expandedEventIds.contains(event.id))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
         }
     }
 
     private func copyLog() {
-        let text = eventLog.exportText()
+        let text = currentExport.makeText()
         #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         #else
         UIPasteboard.general.string = text
         #endif
-        showingCopied = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            showingCopied = false
+        showsCopied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            showsCopied = false
         }
     }
     #endif
-
-    // MARK: - tvOS
-
-    #if os(tvOS)
-    private var tvOSContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.spacingXL) {
-                TVSettingsSection(
-                    title: "Event Log",
-                    icon: "list.bullet.rectangle"
-                ) {
-                    LazyVStack(alignment: .leading, spacing: Theme.spacingSM) {
-                        tvToolbar
-                            .focusSection()
-
-                        if visibleEvents.isEmpty {
-                            Text(filter.emptyMessage)
-                                .foregroundStyle(Theme.textTertiary)
-                                .padding(.vertical, Theme.spacingMD)
-                        } else {
-                            ForEach(visibleEvents) { event in
-                                tvRow(event)
-                            }
-                        }
-                    }
-                }
-                .focusSection()
-            }
-            .padding(.vertical)
-            .padding(.horizontal, 40)
-        }
-        .onAppear {
-            appState.tvosBlocksSidebarExitCommand = true
-            reload()
-        }
-        .onDisappear {
-            appState.tvosBlocksSidebarExitCommand = false
-        }
-        .onExitCommand {
-            dismiss()
-        }
-        .fullScreenCover(item: $selectedSession) { session in
-            PlaybackSessionDetailView(session: session)
-        }
-        .fullScreenCover(item: $shareRequest) { request in
-            TVLogShareView(request: request)
-        }
-    }
-
-    /// Filter, Share and Clear.
-    private var tvToolbar: some View {
-        HStack(spacing: Theme.spacingMD) {
-            ForEach(EventLogFilter.allCases) { option in
-                Button {
-                    filter = option
-                } label: {
-                    tvChip(option.label, selected: filter == option)
-                }
-                .buttonStyle(TVEventLogActionButtonStyle())
-            }
-            Spacer()
-            if !snapshot.isEmpty {
-                Button {
-                    shareRequest = LogShareRequest(
-                        title: "Event Log",
-                        fileName: EventLogExporter.fileName(),
-                        text: EventLogExporter.text(events: snapshot, sessions: sessions)
-                    )
-                } label: {
-                    tvChip("Share", systemImage: "qrcode", selected: false)
-                }
-                .buttonStyle(TVEventLogActionButtonStyle())
-
-                Button {
-                    eventLog.clear()
-                    reload()
-                } label: {
-                    tvChip("Clear", selected: false, prominent: true)
-                }
-                .buttonStyle(TVEventLogActionButtonStyle())
-            }
-        }
-    }
-
-    private func tvChip(_ title: String, systemImage: String? = nil, selected: Bool, prominent: Bool = false) -> some View {
-        HStack(spacing: 8) {
-            if let systemImage { Image(systemName: systemImage) }
-            Text(title)
-        }
-        .font(.tvScaled(size: 20, weight: .semibold))
-        .padding(.horizontal, Theme.spacingLG)
-        .padding(.vertical, Theme.spacingSM)
-        .background(
-            selected ? Theme.accent
-                : prominent ? Theme.guideNowPlaying.opacity(0.85)
-                : Theme.surfaceElevated
-        )
-        .foregroundStyle(Theme.textPrimary)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadiusSM))
-    }
-
-    /// Every row is a button, so the remote can scroll the list by moving
-    /// focus; a playback session opens its log, a request shows its full
-    /// error detail.
-    private func tvRow(_ event: NetworkEvent) -> some View {
-        let session = session(for: event)
-        return Button {
-            if let session {
-                selectedSession = session
-            } else {
-                toggleExpanded(event)
-            }
-        } label: {
-            EventLogRow(event: event, session: session, isExpanded: expandedEventIds.contains(event.id))
-        }
-        .buttonStyle(TVEventLogRowButtonStyle())
-    }
-    #endif
 }
-
-#if os(tvOS)
-private struct TVEventLogActionButtonStyle: ButtonStyle {
-    @Environment(\.isFocused) private var isFocused
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.cornerRadiusSM)
-                    .stroke(isFocused ? Theme.accent : Color.clear, lineWidth: isFocused ? 3 : 0)
-            }
-            .shadow(color: isFocused ? Theme.accent.opacity(0.22) : .clear, radius: 10)
-            .scaleEffect(configuration.isPressed ? 0.985 : isFocused ? 1.01 : 1.0)
-            .animation(.easeInOut(duration: 0.14), value: configuration.isPressed)
-            .animation(.easeInOut(duration: 0.14), value: isFocused)
-    }
-}
-#endif

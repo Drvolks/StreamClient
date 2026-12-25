@@ -8,18 +8,10 @@
 import SwiftUI
 import Combine
 
-nonisolated struct SearchResult: Identifiable, Sendable {
-    var id: String { "\(program.id)-\(channel.id)" }
-    let program: Program
-    let channel: Channel
-}
-
 @MainActor
 final class SearchViewModel: ObservableObject {
     @Published var searchText = ""
-    @Published var results: [SearchResult] = []
-    @Published var isLoading = false
-    @Published var error: String?
+    @Published var results: [MatchingProgram] = []
     @Published var hasSearched = false
 
     weak var epgCache: EPGCache?

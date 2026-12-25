@@ -15,22 +15,28 @@ struct SearchView: View {
     #if os(tvOS)
     @Environment(\.requestSidebarFocus) private var requestSidebarFocus
     #endif
-    @State private var selectedProgramDetail: ProgramSearchDetail?
-    @State private var refreshTrigger = UUID()
 
     var body: some View {
-        NavigationStack {
+        PageStack {
             Group {
                 if !epgCache.hasLoaded {
-                    loadingView
-                } else if let error = viewModel.error {
-                    errorView(error)
+                    PageMessage.loading("Loading EPG data...")
                 } else if !viewModel.hasSearched {
-                    emptyStateView
+                    PageMessage(
+                        systemImage: "magnifyingglass",
+                        title: "Search EPG Programs",
+                        detail: "Search by program title or description"
+                    )
+                    .tvOSFocusableEmptyState()
                 } else if viewModel.results.isEmpty {
-                    noResultsView
+                    PageMessage(
+                        systemImage: "magnifyingglass",
+                        title: "No Matching Programs",
+                        detail: "No programs match \"\(viewModel.searchText)\""
+                    )
+                    .tvOSFocusableEmptyState()
                 } else {
-                    resultsList
+                    ProgramResultsList(results: viewModel.results, identifier: "search-results")
                 }
             }
             .accessibilityIdentifier("search-view")
@@ -43,19 +49,6 @@ struct SearchView: View {
             #elseif os(macOS)
             .searchable(text: $viewModel.searchText, prompt: "Search programs")
             #endif
-            .programDetailPopover(item: $selectedProgramDetail) { detail in
-                ProgramDetailView(
-                    program: detail.program,
-                    channel: detail.channel,
-                    initialRecordingId: detail.recordingId,
-                    initialCompletedRecording: detail.completedRecording,
-                    onRecordingChanged: {
-                        refreshTrigger = UUID()
-                    }
-                )
-                .environmentObject(client)
-                .environmentObject(appState)
-            }
         }
         #if os(tvOS)
         .background(.ultraThinMaterial)
@@ -72,12 +65,10 @@ struct SearchView: View {
                 viewModel.search()
             }
         }
-        .onChange(of: appState.searchQuery) { _ in
-            Task {
-                viewModel.searchText = appState.searchQuery
-                if !appState.searchQuery.isEmpty {
-                    viewModel.search()
-                }
+        .onChange(of: appState.searchQuery) {
+            viewModel.searchText = appState.searchQuery
+            if !appState.searchQuery.isEmpty {
+                viewModel.search()
             }
         }
     }
@@ -103,128 +94,6 @@ struct SearchView: View {
         }
     }
     #endif
-
-    private var emptyStateView: some View {
-        VStack(spacing: Theme.spacingMD) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 48))
-                .foregroundStyle(Theme.textTertiary)
-            Text("Search EPG Programs")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text("Search by program title or description")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .tvOSFocusableEmptyState()
-    }
-
-    private var loadingView: some View {
-        VStack(spacing: Theme.spacingMD) {
-            ProgressView()
-                .scaleEffect(1.5)
-                .tint(Theme.accent)
-            Text("Loading EPG data...")
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func errorView(_ error: String) -> some View {
-        VStack(spacing: Theme.spacingMD) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 48))
-                .foregroundStyle(Theme.warning)
-            Text("Unable to load programs")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text(error)
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var noResultsView: some View {
-        VStack(spacing: Theme.spacingMD) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 48))
-                .foregroundStyle(Theme.textTertiary)
-            Text("No Matching Programs")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text("No programs match \"\(viewModel.searchText)\"")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .tvOSFocusableEmptyState()
-    }
-
-    private var resultsList: some View {
-        #if os(tvOS)
-        ScrollView {
-            LazyVStack(spacing: Theme.spacingMD) {
-                ForEach(viewModel.results) { item in
-                    SearchResultRowTV(
-                        program: item.program,
-                        channel: item.channel,
-                        onRecordingChanged: {
-                            refreshTrigger = UUID()
-                        },
-                        onShowDetails: {
-                            selectedProgramDetail = ProgramSearchDetail(program: item.program, channel: item.channel)
-                        }
-                    )
-                    .environmentObject(client)
-                    .environmentObject(appState)
-                    .id("\(item.id)-\(refreshTrigger)")
-                }
-            }
-            .padding()
-        }
-        #else
-        List {
-            ForEach(viewModel.results) { item in
-                SearchResultRow(
-                    program: item.program,
-                    channel: item.channel,
-                    onRecordingChanged: {
-                        refreshTrigger = UUID()
-                    },
-                    onShowDetails: { recordingId, completedRecording in
-                        selectedProgramDetail = ProgramSearchDetail(
-                            program: item.program,
-                            channel: item.channel,
-                            recordingId: recordingId,
-                            completedRecording: completedRecording
-                        )
-                    }
-                )
-                .contentShape(Rectangle())
-                .listRowBackground(Theme.surface)
-                .id("\(item.id)-\(refreshTrigger)")
-            }
-        }
-        .listStyle(.plain)
-        .accessibilityIdentifier("search-results")
-        #endif
-    }
-}
-
-private struct ProgramSearchDetail: Identifiable {
-    var id: String { "\(program.id)-\(channel.id)" }
-    let program: Program
-    let channel: Channel
-    var recordingId: Int? = nil
-    var completedRecording: Recording? = nil
 }
 
 #Preview {

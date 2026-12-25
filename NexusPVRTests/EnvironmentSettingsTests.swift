@@ -182,72 +182,39 @@ struct EnvironmentSettingsTests {
         #expect(env.publicIP == "203.0.113.99")
     }
 
+    // MARK: - Summary
+
+    @Test("The summary names the address and the place", arguments: [
+        (#"{"public_ip": "192.0.2.4", "country_name": "Canada", "city": "Magog""#, "192.0.2.4 (Magog, Canada)"),
+        (#"{"public_ip": "192.0.2.4", "country_name": "Singapore", "city": "Singapore""#, "192.0.2.4 (Singapore)"),
+        (#"{"public_ip": "192.0.2.4""#, "192.0.2.4"),
+        (#"{"country_code": "CA""#, "— (CA)"),
+        (#"{"public_ip": null"#, "No IP info reported by server")
+    ])
+    func summary(fields: String, expected: String) throws {
+        let json = fields + #", "ip_lookup_enabled": true, "ip_lookup_pending": false}"#
+        #expect(try JSONDecoder().decode(EnvironmentSettings.self, from: Data(json.utf8)).summary == expected)
+    }
+
     // MARK: - Pending-lookup polling (#112)
 
-    #if DISPATCHERPVR
-    /// Dispatcharr resolves the public IP lazily: the first request to
-    /// `/api/core/settings/env/` returns `ip_lookup_pending: true` and starts a
-    /// background thread. `isEnvironmentLookupPending` is what makes the client
-    /// re-poll quickly instead of waiting a full steady-state interval.
-    @Test("Pending payloads ask for a fast re-poll")
-    func pendingPayloadIsPending() {
-        let pending = EnvironmentSettings(
-            publicIP: nil, localIP: "192.0.2.10", countryCode: nil,
-            countryName: nil, city: nil, ipLookupEnabled: true,
-            ipLookupPending: true, envMode: "aio", redisTLS: nil, postgresTLS: nil
+    /// A server with lookup disabled never fills the address in: asking again
+    /// quickly would be wasted.
+    @Test("Asks again quickly while the server looks its address up", arguments: [
+        (nil, true, true, true), (nil, true, false, true), ("203.0.113.42", true, false, false), (nil, false, false, false)
+    ] as [(String?, Bool, Bool, Bool)])
+    func awaitsLookup(publicIP: String?, enabled: Bool, pending: Bool, expected: Bool) {
+        let settings = EnvironmentSettings(
+            publicIP: publicIP, localIP: nil, countryCode: nil, countryName: nil, city: nil,
+            ipLookupEnabled: enabled, ipLookupPending: pending, envMode: "aio", redisTLS: nil, postgresTLS: nil
         )
-        #expect(AppState.isEnvironmentLookupPending(pending))
+        #expect(settings.isAwaitingLookup == expected)
     }
 
-    @Test("Missing publicIP counts as pending even without the flag")
-    func missingPublicIPIsPending() {
-        let noIP = EnvironmentSettings(
-            publicIP: nil, localIP: "192.0.2.10", countryCode: nil,
-            countryName: nil, city: nil, ipLookupEnabled: true,
-            ipLookupPending: false, envMode: "aio", redisTLS: nil, postgresTLS: nil
-        )
-        #expect(AppState.isEnvironmentLookupPending(noIP))
-    }
-
-    @Test("Resolved payloads settle to the steady cadence")
-    func resolvedPayloadIsNotPending() {
-        let resolved = EnvironmentSettings(
-            publicIP: "203.0.113.42", localIP: "192.0.2.10", countryCode: "US",
-            countryName: "Exampleland", city: "Test City", ipLookupEnabled: true,
-            ipLookupPending: false, envMode: "aio", redisTLS: nil, postgresTLS: nil
-        )
-        #expect(!AppState.isEnvironmentLookupPending(resolved))
-    }
-
-    /// A server with lookup disabled never fills the IP in, so fast polling
-    /// would just be wasted requests against a permanent placeholder.
-    @Test("Lookup disabled never triggers fast polling")
-    func lookupDisabledIsNotPending() {
-        let disabled = EnvironmentSettings(
-            publicIP: nil, localIP: nil, countryCode: nil,
-            countryName: nil, city: nil, ipLookupEnabled: false,
-            ipLookupPending: false, envMode: "aio", redisTLS: nil, postgresTLS: nil
-        )
-        #expect(!AppState.isEnvironmentLookupPending(disabled))
-    }
-
-    @Test("Fast retries cover the first steady-state interval, then stop")
-    func retryScheduleCoversFirstInterval() {
-        let delays = AppState.environmentPendingRetryDelays
+    @Test("Fast retries cover the first steady interval, then stop")
+    func retryDelays() {
+        let delays = EnvironmentSettings.pendingRetryDelays
         #expect(!delays.isEmpty)
-        // Each retry is no slower than the steady cadence, and the whole
-        // catch-up window is bounded by roughly one steady interval — enough
-        // to catch a lookup that takes a few seconds without hammering.
-        #expect(delays.allSatisfy { $0 < AppState.environmentRefreshInterval })
-        let total = delays.reduce(Duration.zero, +)
-        #expect(total <= AppState.environmentRefreshInterval)
+        #expect(delays.reduce(.zero, +) <= EnvironmentSettings.refreshInterval)
     }
-    #endif
-
-    // MARK: - AppState integration (#129) — covered by the UI test
-    // `testSettingsShowNetworkPanelOnDispatcharr` in NexusPVRUITests
-    // (which renders the actual SettingsView with `appState.environmentSettings`).
-    // We can't easily unit-test the polling state machine without a mock
-    // DispatcherClient, and adding DISPATCHERPVR to the test target
-    // would break other tests that use the get-only `userLevel` shape.
 }

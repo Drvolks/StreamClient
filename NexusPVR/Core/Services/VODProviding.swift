@@ -22,8 +22,7 @@ protocol VODProviding: AnyObject {
     /// means there is nothing to choose between.
     func getVODStreams(kind: VODKind, id: Int) async throws -> [VODStream]
     /// `stream` nil lets the server pick the source.
-    func vodMovieStreamURL(uuid: String, stream: VODStream?) throws -> URL
-    func vodEpisodeStreamURL(uuid: String, stream: VODStream?) throws -> URL
+    func vodStreamURL(for playable: VODPlayable, stream: VODStream?) throws -> URL
     /// Resolves an image reference from a VOD response, which may be an
     /// absolute URL or a path on the server.
     func vodImageURL(_ reference: String?) -> URL?

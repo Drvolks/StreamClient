@@ -8,83 +8,58 @@
 import Testing
 @testable import NextPVR
 
+@MainActor
 struct TVRootExitActionTests {
-
-    private func resolve(
-        tab: Tab = .guide,
-        sidebarHasFocus: Bool = false,
-        popup: Bool = false,
-        eventLog: Bool = false,
-        category: Bool = false,
-        blocks: Bool = false
-    ) -> TVRootExitAction {
-        TVRootExitAction.resolve(
-            selectedTab: tab,
-            sidebarHasFocus: sidebarHasFocus,
-            settingsHasPopup: popup,
-            settingsShowingEventLog: eventLog,
-            settingsShowingCategory: category,
-            blocksSidebarExit: blocks
-        )
-    }
+    private let popup = SettingsPopup(title: "Theme", options: [])
 
     @Test("Back with sidebar focused hands the press to the system")
     func sidebarFocusedExitsApp() {
         for tab in [Tab.guide, .channels, .recordings, .topics, .search, .settings] {
-            #expect(resolve(tab: tab, sidebarHasFocus: true) == .exitToSystem)
+            #expect(TVRootExitAction.resolve(selectedTab: tab, sidebarHasFocus: true) == .exitToSystem)
         }
     }
 
     @Test("Back from content moves focus to the sidebar")
     func contentFocusedGoesToSidebar() {
         for tab in [Tab.guide, .channels, .recordings, .topics, .search, .settings] {
-            #expect(resolve(tab: tab, sidebarHasFocus: false) == .focusSidebar)
+            #expect(TVRootExitAction.resolve(selectedTab: tab, sidebarHasFocus: false) == .focusSidebar)
         }
     }
 
-    @Test("Settings popup is dismissed before anything else")
-    func settingsPopupWins() {
-        #expect(resolve(tab: .settings, sidebarHasFocus: true, popup: true, eventLog: true) == .dismissSettingsPopup)
-        #expect(resolve(tab: .settings, popup: true, blocks: true) == .dismissSettingsPopup)
+    @Test("What covers Settings closes before leaving the app")
+    func settingsOverlaysAreDismissed() {
+        for settings in [SettingsNavigation(popup: popup), SettingsNavigation(showsEventLog: true)] {
+            for sidebarHasFocus in [true, false] {
+                #expect(TVRootExitAction.resolve(
+                    selectedTab: .settings, sidebarHasFocus: sidebarHasFocus, settings: settings
+                ) == .goBackInSettings)
+            }
+        }
     }
 
-    @Test("Settings event log is dismissed before leaving the app")
-    func settingsEventLogDismissed() {
-        #expect(resolve(tab: .settings, sidebarHasFocus: true, eventLog: true) == .dismissEventLog)
-        #expect(resolve(tab: .settings, eventLog: true, blocks: true) == .dismissEventLog)
-    }
-
-    @Test("Back from a Settings category page returns to the index")
+    @Test("Back from a Settings category page returns to the index, except from the sidebar")
     func settingsCategoryClosesToIndex() {
-        #expect(resolve(tab: .settings, category: true) == .closeSettingsCategory)
-        #expect(resolve(tab: .settings, category: true, blocks: true) == .closeSettingsCategory)
+        let settings = SettingsNavigation(category: .guide)
+        #expect(TVRootExitAction.resolve(selectedTab: .settings, sidebarHasFocus: false, settings: settings) == .goBackInSettings)
+        #expect(TVRootExitAction.resolve(selectedTab: .settings, sidebarHasFocus: true, settings: settings) == .exitToSystem)
     }
 
-    @Test("Overlays close before the Settings category page")
-    func settingsOverlaysBeforeCategory() {
-        #expect(resolve(tab: .settings, popup: true, category: true) == .dismissSettingsPopup)
-        #expect(resolve(tab: .settings, eventLog: true, category: true) == .dismissEventLog)
+    @Test("Other tabs ignore the Settings state")
+    func settingsStateOnlyInSettings() {
+        let settings = SettingsNavigation(category: .guide, showsEventLog: true, popup: popup)
+        #expect(TVRootExitAction.resolve(selectedTab: .guide, sidebarHasFocus: false, settings: settings) == .focusSidebar)
     }
 
-    @Test("Back from the sidebar leaves the app even with a category page open")
-    func settingsCategoryFromSidebarExits() {
-        #expect(resolve(tab: .settings, sidebarHasFocus: true, category: true) == .exitToSystem)
-    }
-
-    @Test("Other tabs ignore the Settings category flag")
-    func categoryFlagOnlyInSettings() {
-        #expect(resolve(tab: .guide, category: true) == .focusSidebar)
-    }
-
-    @Test("Settings ignores the sidebar block flag once overlays are closed")
-    func settingsIgnoresBlockFlag() {
-        #expect(resolve(tab: .settings, blocks: true) == .focusSidebar)
-        #expect(resolve(tab: .settings, sidebarHasFocus: true, blocks: true) == .exitToSystem)
-    }
-
-    @Test("Other tabs consume the press while a child view blocks it")
-    func blockFlagIgnoresPress() {
-        #expect(resolve(tab: .guide, blocks: true) == .ignore)
-        #expect(resolve(tab: .guide, sidebarHasFocus: true, blocks: true) == .ignore)
+    @Test("Going back closes the popup, then the event log, then the category")
+    func goBackOrder() {
+        var settings = SettingsNavigation(category: .guide, showsEventLog: true, popup: popup)
+        settings.goBack()
+        #expect(settings.popup == nil && settings.showsEventLog)
+        settings.goBack()
+        #expect(!settings.showsEventLog && settings.category == .guide)
+        settings.goBack()
+        #expect(settings.category == nil)
+        let closedSomething = settings.goBack()
+        #expect(!closedSomething)
     }
 }

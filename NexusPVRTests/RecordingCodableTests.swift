@@ -155,15 +155,6 @@ struct RecordingCodableTests {
         #expect(preview.size ?? 0 > 0)
     }
 
-    @Test("Recording.scheduledPreview returns a pending recurring recording")
-    func scheduledPreviewFixture() {
-        let preview = Recording.scheduledPreview
-        #expect(preview.name == "Upcoming Show")
-        #expect(preview.recordingStatus == .pending)
-        #expect(preview.recurring == 100)
-        #expect(preview.size == nil)
-    }
-
     @Test("Minimum-field decode uses defaults for all optionals")
     func minimalDecode() throws {
         let json = #"{"id": 1, "name": "X"}"#

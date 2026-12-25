@@ -15,15 +15,11 @@
 		6EA348082F48EFB600E0A324 /* TVServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6EA347F52F48EF9C00E0A324 /* TVServices.framework */; };
 		6EA3480F2F48EFB600E0A324 /* DispatcherPVR TopShelf.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6EA348072F48EFB600E0A324 /* DispatcherPVR TopShelf.appex */; platformFilters = (tvos, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		713B403662894F9A050E684E /* UIFontSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C89DFF0A539CE96600E15C1 /* UIFontSize.swift */; };
-		817A88F5C90065EB693401BF /* EnvironmentSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F738A7C1C9D9CBC1AC5811E6 /* EnvironmentSettings.swift */; };
-		99C7F5E150A21246D8640FB2 /* EnvironmentSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F738A7C1C9D9CBC1AC5811E6 /* EnvironmentSettings.swift */; };
 		9F4ADD54EE55C33F214EED53 /* UIFontSizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 037CBFB23148FFF12B2C56AB /* UIFontSizeTests.swift */; };
 		A4225DD6A2AC799DEC768C91 /* UIFontSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C89DFF0A539CE96600E15C1 /* UIFontSize.swift */; };
-		A83093984C3C5D84D7103688 /* EnvironmentSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7401BD837C474E2CB5FA370 /* EnvironmentSettingsTests.swift */; };
 		ADC4F0BD98170AAADBEBF94C /* UIFontSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C89DFF0A539CE96600E15C1 /* UIFontSize.swift */; };
 		D1AAAA0A2F31559900D2B8DF /* MPVKit in Frameworks */ = {isa = PBXBuildFile; productRef = D1AAAA0B2F31559900D2B8DF /* MPVKit */; };
 		D1AAAA0D2F31559900D2B8E1 /* MPVPixelBufferBridge in Frameworks */ = {isa = PBXBuildFile; productRef = D1AAAA0C2F31559900D2B8E1 /* MPVPixelBufferBridge */; };
-		F7695B7ADD8DFB4824B99144 /* EnvironmentSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F738A7C1C9D9CBC1AC5811E6 /* EnvironmentSettings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -94,8 +90,6 @@
 		CCCC00012F60000000CCCC01 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		CCCC00022F60000000CCCC02 /* Secret.xcconfig.template */ = {isa = PBXFileReference; lastKnownFileType = text; path = Secret.xcconfig.template; sourceTree = "<group>"; };
 		D1AAAA012F31559900D2B8DF /* StreamClient.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StreamClient.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		F738A7C1C9D9CBC1AC5811E6 /* EnvironmentSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EnvironmentSettings.swift; path = NexusPVR/Core/Models/EnvironmentSettings.swift; sourceTree = "<group>"; };
-		F7401BD837C474E2CB5FA370 /* EnvironmentSettingsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EnvironmentSettingsTests.swift; path = NexusPVRTests/EnvironmentSettingsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -105,6 +99,14 @@
 				Info.plist,
 			);
 			target = 6EA347F22F48EF9C00E0A324 /* NexusPVR TopShelf */;
+		};
+		6EA3481A2F48F04500E0A324 /* Exceptions for "NexusPVR TopShelf" folder in "DispatcherPVR TopShelf" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				ContentProvider.swift,
+				TileColors.swift,
+			);
+			target = 6EA348062F48EFB600E0A324 /* DispatcherPVR TopShelf */;
 		};
 		6EA348132F48EFB600E0A324 /* Exceptions for "DispatcherPVR TopShelf" folder in "DispatcherPVR TopShelf" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -119,31 +121,47 @@
 				Core/AuthType.swift,
 				Core/BrandConfig.swift,
 				Core/DispatcherPVRBrand.swift,
+				"Core/Extensions/Array+Extensions.swift",
+				Core/Extensions/ArtworkCodingKey.swift,
+				"Core/Extensions/Color+Hex.swift",
+				"Core/Extensions/Concurrency+Extensions.swift",
 				"Core/Extensions/Date+WholeMilliseconds.swift",
+				Core/Extensions/EPGDate.swift,
+				"Core/Extensions/HTTP+Extensions.swift",
+				"Core/Extensions/KeyedDecodingContainer+Lenient.swift",
+				"Core/Extensions/Notification+Extensions.swift",
 				Core/Models/APIResponse.swift,
+				Core/Models/AppTheme.swift,
 				Core/Models/Channel.swift,
 				Core/Models/ChannelGroup.swift,
 				Core/Models/ChannelListResponse.swift,
 				Core/Models/ChannelProfile.swift,
 				Core/Models/CustomHostMode.swift,
+				Core/Models/DeinterlaceMode.swift,
 				Core/Models/EPGTitleMarkers.swift,
+				Core/Models/LandingTabOption.swift,
 				Core/Models/LiveStreamFormat.swift,
-				Core/Models/PlayerStats.swift,
 				Core/Models/Program.swift,
 				Core/Models/ProgramListingsResponse.swift,
 				Core/Models/Recording.swift,
 				Core/Models/RecordingListResponse.swift,
+				Core/Models/RecordingPosition.swift,
+				Core/Models/RecordingPositionStore.swift,
 				Core/Models/RecordingStatus.swift,
 				Core/Models/RecurringRecording.swift,
 				Core/Models/RecurringRecordingListResponse.swift,
 				Core/Models/SeriesInfo.swift,
+				Core/Models/ServerAddress.swift,
 				Core/Models/ServerConfig.swift,
+				"Core/Models/ServerConfig+Storage.swift",
 				Core/Models/ServerSyncedStore.swift,
 				Core/Models/Session.swift,
 				Core/Models/SessionInitiateResponse.swift,
 				Core/Models/SessionLoginResponse.swift,
+				Core/Models/StreamQuality.swift,
 				Core/Models/SubtitleMode.swift,
 				Core/Models/SubtitleSize.swift,
+				Core/Models/SyncedEntry.swift,
 				Core/Models/TopicKeyword.swift,
 				Core/Models/TopicKeywordStore.swift,
 				Core/Models/UIFontSize.swift,
@@ -151,14 +169,23 @@
 				Core/Models/WatchedChannel.swift,
 				Core/Models/WatchHistory.swift,
 				Core/NexusPVRBrand.swift,
+				Core/Services/DispatcharrChannel.swift,
+				Core/Services/DispatcharrChannelIndex.swift,
+				Core/Services/DispatcharrCustomProperties.swift,
+				Core/Services/DispatcharrEPGData.swift,
+				Core/Services/DispatcharrListResponse.swift,
+				Core/Services/DispatcharrProgram.swift,
+				Core/Services/DispatcharrProgramRef.swift,
+				Core/Services/DispatcharrRecording.swift,
 				Core/Services/DispatcharrSession.swift,
 				Core/Services/DispatcharrSessionStore.swift,
+				Core/Services/DispatcharrTokenPair.swift,
 				Core/Services/JWTExpiry.swift,
 				Core/Services/LiveProgramFetcher.swift,
+				Core/Services/MD5Hasher.swift,
 				Core/Services/RecordingFetcher.swift,
 				Core/Services/TopShelfProgram.swift,
-				Design/MidnightPalette.swift,
-				Design/Theme.swift,
+				Core/Services/TopShelfSession.swift,
 			);
 			target = 6EA347F22F48EF9C00E0A324 /* NexusPVR TopShelf */;
 		};
@@ -168,31 +195,47 @@
 				Core/AuthType.swift,
 				Core/BrandConfig.swift,
 				Core/DispatcherPVRBrand.swift,
+				"Core/Extensions/Array+Extensions.swift",
+				Core/Extensions/ArtworkCodingKey.swift,
+				"Core/Extensions/Color+Hex.swift",
+				"Core/Extensions/Concurrency+Extensions.swift",
 				"Core/Extensions/Date+WholeMilliseconds.swift",
+				Core/Extensions/EPGDate.swift,
+				"Core/Extensions/HTTP+Extensions.swift",
+				"Core/Extensions/KeyedDecodingContainer+Lenient.swift",
+				"Core/Extensions/Notification+Extensions.swift",
 				Core/Models/APIResponse.swift,
+				Core/Models/AppTheme.swift,
 				Core/Models/Channel.swift,
 				Core/Models/ChannelGroup.swift,
 				Core/Models/ChannelListResponse.swift,
 				Core/Models/ChannelProfile.swift,
 				Core/Models/CustomHostMode.swift,
+				Core/Models/DeinterlaceMode.swift,
 				Core/Models/EPGTitleMarkers.swift,
+				Core/Models/LandingTabOption.swift,
 				Core/Models/LiveStreamFormat.swift,
-				Core/Models/PlayerStats.swift,
 				Core/Models/Program.swift,
 				Core/Models/ProgramListingsResponse.swift,
 				Core/Models/Recording.swift,
 				Core/Models/RecordingListResponse.swift,
+				Core/Models/RecordingPosition.swift,
+				Core/Models/RecordingPositionStore.swift,
 				Core/Models/RecordingStatus.swift,
 				Core/Models/RecurringRecording.swift,
 				Core/Models/RecurringRecordingListResponse.swift,
 				Core/Models/SeriesInfo.swift,
+				Core/Models/ServerAddress.swift,
 				Core/Models/ServerConfig.swift,
+				"Core/Models/ServerConfig+Storage.swift",
 				Core/Models/ServerSyncedStore.swift,
 				Core/Models/Session.swift,
 				Core/Models/SessionInitiateResponse.swift,
 				Core/Models/SessionLoginResponse.swift,
+				Core/Models/StreamQuality.swift,
 				Core/Models/SubtitleMode.swift,
 				Core/Models/SubtitleSize.swift,
+				Core/Models/SyncedEntry.swift,
 				Core/Models/TopicKeyword.swift,
 				Core/Models/TopicKeywordStore.swift,
 				Core/Models/UIFontSize.swift,
@@ -200,14 +243,23 @@
 				Core/Models/WatchedChannel.swift,
 				Core/Models/WatchHistory.swift,
 				Core/NexusPVRBrand.swift,
+				Core/Services/DispatcharrChannel.swift,
+				Core/Services/DispatcharrChannelIndex.swift,
+				Core/Services/DispatcharrCustomProperties.swift,
+				Core/Services/DispatcharrEPGData.swift,
+				Core/Services/DispatcharrListResponse.swift,
+				Core/Services/DispatcharrProgram.swift,
+				Core/Services/DispatcharrProgramRef.swift,
+				Core/Services/DispatcharrRecording.swift,
 				Core/Services/DispatcharrSession.swift,
 				Core/Services/DispatcharrSessionStore.swift,
+				Core/Services/DispatcharrTokenPair.swift,
 				Core/Services/JWTExpiry.swift,
 				Core/Services/LiveProgramFetcher.swift,
+				Core/Services/MD5Hasher.swift,
 				Core/Services/RecordingFetcher.swift,
 				Core/Services/TopShelfProgram.swift,
-				Design/MidnightPalette.swift,
-				Design/Theme.swift,
+				Core/Services/TopShelfSession.swift,
 			);
 			target = 6EA348062F48EFB600E0A324 /* DispatcherPVR TopShelf */;
 		};
@@ -247,6 +299,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				6EA347FE2F48EF9D00E0A324 /* Exceptions for "NexusPVR TopShelf" folder in "NexusPVR TopShelf" target */,
+				6EA3481A2F48F04500E0A324 /* Exceptions for "NexusPVR TopShelf" folder in "DispatcherPVR TopShelf" target */,
 			);
 			path = "NexusPVR TopShelf";
 			sourceTree = "<group>";
@@ -332,8 +385,6 @@
 				6E74158D2F315368001FE083 /* Products */,
 				5C89DFF0A539CE96600E15C1 /* UIFontSize.swift */,
 				037CBFB23148FFF12B2C56AB /* UIFontSizeTests.swift */,
-				F738A7C1C9D9CBC1AC5811E6 /* EnvironmentSettings.swift */,
-				F7401BD837C474E2CB5FA370 /* EnvironmentSettingsTests.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -631,7 +682,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				9F4ADD54EE55C33F214EED53 /* UIFontSizeTests.swift in Sources */,
-				A83093984C3C5D84D7103688 /* EnvironmentSettingsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -647,7 +697,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A4225DD6A2AC799DEC768C91 /* UIFontSize.swift in Sources */,
-				F7695B7ADD8DFB4824B99144 /* EnvironmentSettings.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -656,7 +705,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				713B403662894F9A050E684E /* UIFontSize.swift in Sources */,
-				817A88F5C90065EB693401BF /* EnvironmentSettings.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -665,7 +713,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				3968FBDB863AFFB39A6E611C /* UIFontSize.swift in Sources */,
-				99C7F5E150A21246D8640FB2 /* EnvironmentSettings.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -26,13 +26,8 @@ nonisolated enum CatchupAvailability {
         catchupDays: Int,
         now: Date = Date()
     ) -> Bool {
-        guard channelIsCatchup, catchupDays > 0 else { return false }
         // Only aired programs have an archive to fetch.
-        guard program.endDate <= now else { return false }
-        guard let earliestStart = Calendar.current.date(byAdding: .day, value: -catchupDays, to: now) else {
-            return false
-        }
-        return program.startDate >= earliestStart
+        program.endDate <= now && channelIsCatchup && archives(program, days: catchupDays, now: now)
     }
 
     /// Whether a **currently airing** `program` can be restarted from its
@@ -49,13 +44,14 @@ nonisolated enum CatchupAvailability {
         catchupDays: Int,
         now: Date = Date()
     ) -> Bool {
-        guard channelIsCatchup, catchupDays > 0 else { return false }
-        // Only the live window — ended programs go through `isAvailable`.
-        guard program.startDate <= now, now < program.endDate else { return false }
-        guard let earliestStart = Calendar.current.date(byAdding: .day, value: -catchupDays, to: now) else {
-            return false
-        }
-        return program.startDate >= earliestStart
+        // Ended programs go through `isAvailable`.
+        program.isAiring(at: now) && channelIsCatchup && archives(program, days: catchupDays, now: now)
+    }
+
+    /// Whether the archive still holds the start of `program`.
+    private static func archives(_ program: Program, days: Int, now: Date) -> Bool {
+        guard days > 0, let oldest = Calendar.current.date(byAdding: .day, value: -days, to: now) else { return false }
+        return program.startDate >= oldest
     }
 
     /// Filters a channel's cached EPG down to playable archive entries and
@@ -68,12 +64,7 @@ nonisolated enum CatchupAvailability {
     ) -> [Program] {
         programs
             .filter {
-                isAvailable(
-                    program: $0,
-                    channelIsCatchup: channelIsCatchup,
-                    catchupDays: catchupDays,
-                    now: now
-                )
+                isAvailable(program: $0, channelIsCatchup: channelIsCatchup, catchupDays: catchupDays, now: now)
             }
             .sorted { $0.startDate > $1.startDate }
     }

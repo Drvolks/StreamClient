@@ -18,6 +18,7 @@ nonisolated enum SettingsCategory: Int, CaseIterable, Identifiable {
     case advanced
 
     var id: Int { rawValue }
+    var accessibilityIdentifier: String { "settings-category-\(title.lowercased())" }
 
     var title: String {
         switch self {
@@ -32,9 +33,8 @@ nonisolated enum SettingsCategory: Int, CaseIterable, Identifiable {
         }
     }
 
-    /// The one hint shown under the category's rows. Playback swaps this for
-    /// the selected stream setting's own explanation, which can warn that it
-    /// is unavailable.
+    /// The one hint shown under the category's rows; `SettingsViewModel.hint`
+    /// swaps Playback's for the selected stream setting's own explanation.
     var hint: String {
         switch self {
         case .server:

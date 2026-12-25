@@ -178,7 +178,7 @@ struct MediaRemuxerTests {
         let remuxer = MediaRemuxer()
         remuxer.cancel() // Cancelled before it starts: the loop must not run.
 
-        await #expect(throws: MediaRemuxer.RemuxError.cancelled) {
+        await #expect(throws: RemuxError.cancelled) {
             try await remuxer.run(
                 input: fixture,
                 headers: [:],

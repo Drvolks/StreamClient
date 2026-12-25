@@ -24,20 +24,10 @@ nonisolated struct RecordingSection: Identifiable, Equatable {
     /// Series sections in name order, each keeping the incoming order of its
     /// recordings, then the one-off recordings last.
     static func grouped(_ recordings: [Recording]) -> [RecordingSection] {
-        var seriesOrder: [String] = []
-        var bySeries: [String: [Recording]] = [:]
-        var singles: [Recording] = []
-        for recording in recordings {
-            guard let series = recording.seriesInfo?.seriesName else {
-                singles.append(recording)
-                continue
-            }
-            if bySeries[series] == nil { seriesOrder.append(series) }
-            bySeries[series, default: []].append(recording)
-        }
-        var sections = seriesOrder
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-            .map { RecordingSection(title: $0, isSeries: true, recordings: bySeries[$0] ?? []) }
+        let singles = recordings.filter { $0.seriesInfo == nil }
+        var sections = recordings.groupedBySeries()
+            .map { RecordingSection(title: $0.key, isSeries: true, recordings: $0.value) }
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         if !singles.isEmpty {
             sections.append(RecordingSection(title: singlesTitle, isSeries: false, recordings: singles))
         }

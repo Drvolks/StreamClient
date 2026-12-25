@@ -1,36 +1,49 @@
 //
 //  MidnightActionStrip.swift
-//  nextpvr-apple-client
+//  PVR Client
 //
-//  The row actions on iOS (recordings, topics): square icon cells in one
-//  rounded strip, a hairline between them.
+//  The row of small buttons of a list row or channel card
 //
 
-#if os(iOS)
 import SwiftUI
 
+#if !os(tvOS)
 struct MidnightActionStrip<Content: View>: View {
+    /// Whether it spans the bottom of a card, instead of floating in a row.
+    var isAttached = false
     @ViewBuilder let content: Content
 
-    /// Side of one cell: the strip's height, and each cell's width.
+    /// The strip's height, and the width of each cell in a row.
+    #if os(iOS)
     static var cellSide: CGFloat { 40 }
-
-    private let shape = RoundedRectangle(cornerRadius: Theme.stripRadius, style: .continuous)
+    private let outline = MidnightPalette.line
+    #else
+    static var cellSide: CGFloat { 34 }
+    private let outline = MidnightPalette.lineSoft
+    #endif
 
     var body: some View {
+        if isAttached {
+            cells(width: nil)
+                .midnightRule(edge: .top)
+        } else {
+            cells(width: Self.cellSide)
+                .midnightOutline(RoundedRectangle(cornerRadius: Theme.stripRadius, style: .continuous), outline)
+        }
+    }
+
+    private func cells(width: CGFloat?) -> some View {
         HStack(spacing: 0) {
             Group(subviews: content) { cells in
                 ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
                     if index > 0 {
                         Rectangle().fill(MidnightPalette.lineSoft).frame(width: 1)
                     }
-                    cell.frame(width: Self.cellSide)
+                    cell.frame(width: width)
                 }
             }
         }
         .frame(height: Self.cellSide)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(MidnightPalette.line, lineWidth: 1) }
     }
 }
 #endif

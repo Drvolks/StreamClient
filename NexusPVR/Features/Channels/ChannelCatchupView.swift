@@ -21,13 +21,19 @@ struct ChannelCatchupView: View {
     var body: some View {
         Group {
             if isLoading {
-                loadingView
+                PageMessage.loading("Loading catch-up programs...", tint: Theme.catchup)
             } else if programs.isEmpty {
-                emptyView
+                PageMessage(
+                    systemImage: "clock.arrow.circlepath",
+                    tint: Theme.catchup,
+                    title: "No Catch-up Programs",
+                    detail: "No archived programs are currently available for \(channel.name)."
+                )
+                .tvOSFocusableEmptyState()
             } else {
-                ChannelCatchupResultsView(
-                    channel: channel,
-                    programs: programs
+                ProgramResultsList(
+                    results: programs.map { MatchingProgram(program: $0, channel: channel) },
+                    identifier: "channel-catchup-results"
                 )
             }
         }
@@ -44,35 +50,6 @@ struct ChannelCatchupView: View {
         #endif
     }
 
-    private var loadingView: some View {
-        VStack(spacing: Theme.spacingMD) {
-            ProgressView()
-                .scaleEffect(1.5)
-                .tint(Theme.catchup)
-            Text("Loading catch-up programs...")
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var emptyView: some View {
-        VStack(spacing: Theme.spacingMD) {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: 48))
-                .foregroundStyle(Theme.catchup)
-            Text("No Catch-up Programs")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-            Text("No archived programs are currently available for \(channel.name).")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .tvOSFocusableEmptyState()
-    }
-
     private func loadPrograms() async {
         isLoading = true
 
@@ -87,13 +64,12 @@ struct ChannelCatchupView: View {
 
         guard !Task.isCancelled else { return }
         programs = CatchupAvailability.availablePrograms(
-            from: epgCache.allPrograms(for: channel.id),
+            from: epgCache.epg[channel.id, default: []],
             channelIsCatchup: channel.isCatchup,
             catchupDays: channel.catchupDays,
             now: now
         )
         isLoading = false
     }
-
 }
 #endif

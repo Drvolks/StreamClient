@@ -17,91 +17,48 @@ import SwiftUI
 struct TVCustomHostSettingsRow: View {
     @EnvironmentObject private var client: PVRClient
 
-    @State private var hostText = ""
+    @StateObject private var model = CustomHostViewModel()
     @State private var requestKeyboard = false
-    @State private var validationError: String?
-    /// The client's config isn't published, so the row keeps its own copy,
-    /// refreshed on appear and after each change.
-    @State private var customHost = ""
-    @State private var customHostMode: CustomHostMode = .cellularOnly
 
     var body: some View {
         Button {
-            hostText = customHost
-            validationError = nil
+            model.load(from: client.config)
             requestKeyboard = true
         } label: {
-            TVSettingsRowLabel(title: "Custom Host", subtitle: subtitle, value: value)
+            TVSettingsRowLabel(title: "Custom Host", subtitle: subtitle, value: customHost.nonEmpty ?? "None")
         }
         .buttonStyle(TVMidnightButtonStyle())
         .disabled(usesOtherMode)
         .opacity(usesOtherMode ? 0.45 : 1)
         .accessibilityIdentifier("custom-host-field")
-        .onAppear(perform: load)
-        .background(
-            TVKeyboardField(
-                text: $hostText,
-                placeholder: "https://pvr.example.com",
-                requestFocus: $requestKeyboard,
-                returnKeyType: .done,
-                isURL: true,
-                onFocusChange: { editing in
-                    // Done (or leaving the keyboard) applies what was typed.
-                    guard !editing else { return }
-                    requestKeyboard = false
-                    apply()
-                }
-            )
-            .frame(width: 1, height: 1)
-            .opacity(0)
-            .allowsHitTesting(false)
-        )
+        .tvKeyboard(
+            "https://pvr.example.com", text: $model.host, isRequested: $requestKeyboard, returnKey: .done, isURL: true
+        ) { isEditing in
+            // Done (or leaving the keyboard) applies what was typed.
+            guard !isEditing else { return }
+            // A host entered here is always used; clearing it leaves the mode alone.
+            if model.hasHost { model.mode = .always }
+            model.apply(to: client)
+        }
     }
 
-    private var hasCustomHost: Bool { !customHost.isEmpty }
-
+    /// The config isn't published; applying one redraws the row through the
+    /// model.
+    private var customHost: String { client.config.customHost.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// A host set on another device for a mode Apple TV doesn't use.
     private var usesOtherMode: Bool {
-        hasCustomHost && customHostMode != .always
-    }
-
-    private var value: String {
-        hasCustomHost ? customHost : "None"
+        !customHost.isEmpty && client.config.customHostMode != .always
     }
 
     private var subtitle: String {
-        if let validationError { return validationError }
+        if let error = model.error { return error }
         if usesOtherMode {
-            return "Set to “\(customHostMode.label)” on another device, so Apple TV uses the "
+            return "Set to “\(client.config.customHostMode.label)” on another device, so Apple TV uses the "
                 + "server address. Choose Always there to use it here."
         }
-        if hasCustomHost {
-            return "Every request and stream goes through this address."
-        }
-        return "Optional second address for this server, such as its public URL."
-    }
-
-    private func apply() {
-        let trimmed = hostText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let error = ServerConfig.customHostValidationError(trimmed) {
-            // Keep the last working address: a broken one would break every request.
-            validationError = error
-            return
-        }
-        validationError = nil
-
-        let current = client.config
-        guard trimmed != current.customHost else { return }
-        // A host entered here is always used; clearing it leaves the mode alone.
-        let mode: CustomHostMode = trimmed.isEmpty ? current.customHostMode : .always
-        client.updateCustomHost(trimmed, mode: mode, wiFiSSID: nil)
-        client.config.save()
-        load()
-    }
-
-    private func load() {
-        customHost = client.config.customHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        customHostMode = client.config.customHostMode
+        return customHost.isEmpty
+            ? "Optional second address for this server, such as its public URL."
+            : "Every request and stream goes through this address."
     }
 }
 #endif

@@ -13,13 +13,11 @@ import Foundation
 @MainActor
 struct SearchViewModelTests {
 
-    @Test("Initial state: searchText empty, results empty, not loading")
+    @Test("Initial state: searchText empty, results empty")
     func initialState() {
         let vm = SearchViewModel()
         #expect(vm.searchText.isEmpty)
         #expect(vm.results.isEmpty)
-        #expect(vm.isLoading == false)
-        #expect(vm.error == nil)
         #expect(vm.hasSearched == false)
     }
 
@@ -29,7 +27,7 @@ struct SearchViewModelTests {
         let ch = Channel(id: 1, name: "Test", number: 1)
         let now = Int(Date().timeIntervalSince1970)
         let prog = Program(id: 1, name: "X", subtitle: nil, desc: nil, start: now, end: now + 3600, genres: nil, channelId: 1)
-        vm.results = [SearchResult(program: prog, channel: ch)]
+        vm.results = [MatchingProgram(program: prog, channel: ch)]
         vm.hasSearched = true
         vm.searchText = "A"
         vm.search()
@@ -74,17 +72,6 @@ struct SearchViewModelTests {
         vm.searchText = "query"
         vm.search()
         #expect(vm.hasSearched == false)
-    }
-
-    @Test("SearchResult id combines program and channel IDs")
-    func searchResultId() {
-        let ch = Channel(id: 5, name: "Test", number: 1)
-        let now = Int(Date().timeIntervalSince1970)
-        let prog = Program(id: 42, name: "Test", subtitle: nil, desc: nil, start: now, end: now + 3600, genres: nil, channelId: 5)
-        let result = SearchResult(program: prog, channel: ch)
-        #expect(result.id == "42-5")
-        #expect(result.program.id == 42)
-        #expect(result.channel.id == 5)
     }
 
     @Test("MatchingProgram id combines program and channel IDs")

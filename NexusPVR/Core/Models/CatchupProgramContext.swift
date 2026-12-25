@@ -13,16 +13,10 @@ import Foundation
 /// current archive runs out — see `CatchupContinuation`.
 ///
 /// The channel identifier is the Dispatcharr UUID, the same one
-/// `DispatcherClient.startCatchupSession` takes, because the numeric channel id
+/// `PVRClientProtocol.startCatchupSession` takes, because the numeric channel id
 /// isn't accepted by the catch-up API.
 nonisolated struct CatchupProgramContext: Equatable, Sendable {
     let channelUuid: String
     let programStart: Date
     let programEnd: Date
-
-    init(channelUuid: String, programStart: Date, programEnd: Date) {
-        self.channelUuid = channelUuid
-        self.programStart = programStart
-        self.programEnd = programEnd
-    }
 }

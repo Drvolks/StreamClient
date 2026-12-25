@@ -7,36 +7,29 @@
 
 import Foundation
 
-private struct DynamicRecordingCodingKey: CodingKey {
-    var stringValue: String
-    var intValue: Int? { nil }
-    init?(intValue: Int) { return nil }
-    init?(stringValue: String) { self.stringValue = stringValue }
-}
-
 nonisolated struct Recording: Identifiable, Codable, Hashable {
     let id: Int
     let name: String
-    let subtitle: String?
-    let desc: String?
-    let startTime: Int? // Unix timestamp
-    let duration: Int?  // seconds
-    let channel: String?
-    let channelId: Int?
-    let status: String?
-    let file: String?
-    let recurring: Int?
-    let recurringParent: Int?
-    let epgEventId: Int?
-    let size: Int64?
-    let quality: String?
-    let genres: [String]?
+    var subtitle: String?
+    var desc: String?
+    var startTime: Int? // Unix timestamp
+    var duration: Int?  // seconds
+    var channel: String?
+    var channelId: Int?
+    var status: String?
+    var file: String?
+    var recurring: Int?
+    var recurringParent: Int?
+    var epgEventId: Int?
+    var size: Int64?
+    var quality: String?
+    var genres: [String]?
     var playbackPosition: Int?  // Resume position in seconds
-    let prePadding: Int?   // Minutes before program start
-    let postPadding: Int?  // Minutes after program end
-    let season: Int?
-    let episode: Int?
-    let seriesBannerURL: String?
+    var prePadding: Int?   // Minutes before program start
+    var postPadding: Int?  // Minutes after program end
+    var season: Int?
+    var episode: Int?
+    var seriesBannerURL: String?
 
     var isNew: Bool {
         name.contains(EPGTitleMarkers.new)
@@ -107,6 +100,11 @@ nonisolated struct Recording: Identifiable, Codable, Hashable {
         return startTime - pre
     }
 
+    /// The rule of the series it belongs to, on a server that has them.
+    var seriesRuleId: Int? {
+        [recurringParent, recurring].compactMap(\.self).first { $0 != 0 }
+    }
+
     var recordingStatus: RecordingStatus {
         guard let status else { return .pending }
         return RecordingStatus(rawValue: status.lowercased()) ?? .pending
@@ -125,38 +123,6 @@ nonisolated struct Recording: Identifiable, Codable, Hashable {
         formatter.allowedUnits = [.useGB, .useMB]
         formatter.countStyle = .file
         return formatter.string(fromByteCount: size)
-    }
-
-    // Memberwise initializer for creating instances directly
-    init(id: Int, name: String, subtitle: String? = nil, desc: String? = nil,
-         startTime: Int? = nil, duration: Int? = nil, channel: String? = nil,
-         channelId: Int? = nil, status: String? = nil, file: String? = nil,
-         recurring: Int? = nil, recurringParent: Int? = nil, epgEventId: Int? = nil,
-         size: Int64? = nil, quality: String? = nil, genres: [String]? = nil,
-         playbackPosition: Int? = nil, prePadding: Int? = nil, postPadding: Int? = nil,
-         season: Int? = nil, episode: Int? = nil, seriesBannerURL: String? = nil) {
-        self.id = id
-        self.name = name
-        self.subtitle = subtitle
-        self.desc = desc
-        self.startTime = startTime
-        self.duration = duration
-        self.channel = channel
-        self.channelId = channelId
-        self.status = status
-        self.file = file
-        self.recurring = recurring
-        self.recurringParent = recurringParent
-        self.epgEventId = epgEventId
-        self.size = size
-        self.quality = quality
-        self.genres = genres
-        self.playbackPosition = playbackPosition
-        self.prePadding = prePadding
-        self.postPadding = postPadding
-        self.season = season
-        self.episode = episode
-        self.seriesBannerURL = seriesBannerURL
     }
 
     enum CodingKeys: String, CodingKey {
@@ -183,66 +149,29 @@ nonisolated struct Recording: Identifiable, Codable, Hashable {
         case episode
         case seriesBannerURL = "series_banner_url"
     }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(Int.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
-        subtitle = try container.decodeIfPresent(String.self, forKey: .subtitle)
-        desc = try container.decodeIfPresent(String.self, forKey: .desc)
-        startTime = try container.decodeIfPresent(Int.self, forKey: .startTime)
-        duration = try container.decodeIfPresent(Int.self, forKey: .duration)
-        channel = try container.decodeIfPresent(String.self, forKey: .channel)
-        channelId = try container.decodeIfPresent(Int.self, forKey: .channelId)
-        status = try container.decodeIfPresent(String.self, forKey: .status)
-        file = try container.decodeIfPresent(String.self, forKey: .file)
-        if let intValue = try? container.decodeIfPresent(Int.self, forKey: .recurring) {
-            recurring = intValue
-        } else if let boolValue = try? container.decodeIfPresent(Bool.self, forKey: .recurring) {
-            recurring = (boolValue == true) ? 1 : 0
-        } else {
-            recurring = nil
-        }
-        recurringParent = try container.decodeIfPresent(Int.self, forKey: .recurringParent)
-        epgEventId = try container.decodeIfPresent(Int.self, forKey: .epgEventId)
-        size = try container.decodeIfPresent(Int64.self, forKey: .size)
-        quality = try container.decodeIfPresent(String.self, forKey: .quality)
-        genres = try container.decodeIfPresent([String].self, forKey: .genres)
-        playbackPosition = try container.decodeIfPresent(Int.self, forKey: .playbackPosition)
-        prePadding = try container.decodeIfPresent(Int.self, forKey: .prePadding)
-        postPadding = try container.decodeIfPresent(Int.self, forKey: .postPadding)
-        season = try container.decodeIfPresent(Int.self, forKey: .season)
-        episode = try container.decodeIfPresent(Int.self, forKey: .episode)
-
-        if let decoded = try container.decodeIfPresent(String.self, forKey: .seriesBannerURL),
-           !decoded.isEmpty {
-            seriesBannerURL = decoded
-        } else {
-            let dynamic = try decoder.container(keyedBy: DynamicRecordingCodingKey.self)
-            seriesBannerURL = Recording.decodeFirstString(
-                from: dynamic,
-                keys: [
-                    "banner", "banner_url", "series_banner", "series_image",
-                    "poster", "poster_url", "artwork", "artwork_url",
-                    "image", "image_url", "thumbnail", "thumbnail_url"
-                ]
-            )
-        }
-    }
-
-    private static func decodeFirstString(from container: KeyedDecodingContainer<DynamicRecordingCodingKey>, keys: [String]) -> String? {
-        for key in keys {
-            guard let codingKey = DynamicRecordingCodingKey(stringValue: key) else { continue }
-            if let value = try? container.decodeIfPresent(String.self, forKey: codingKey),
-               !value.isEmpty {
-                return value
-            }
-        }
-        return nil
-    }
 }
 
 nonisolated extension Recording {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys) throws -> T? { try container.decodeIfPresent(T.self, forKey: key) }
+        self.init(
+            id: try container.decode(Int.self, forKey: .id),
+            name: try container.decode(String.self, forKey: .name),
+            subtitle: try value(.subtitle), desc: try value(.desc),
+            startTime: try value(.startTime), duration: try value(.duration),
+            channel: try value(.channel), channelId: try value(.channelId),
+            status: try value(.status), file: try value(.file),
+            recurring: (try? value(.recurring)) ?? container.lenientBool(forKey: .recurring).map { $0 ? 1 : 0 },
+            recurringParent: try value(.recurringParent), epgEventId: try value(.epgEventId),
+            size: try value(.size), quality: try value(.quality), genres: try value(.genres),
+            playbackPosition: try value(.playbackPosition),
+            prePadding: try value(.prePadding), postPadding: try value(.postPadding),
+            season: try value(.season), episode: try value(.episode),
+            seriesBannerURL: try (value(.seriesBannerURL) as String?)?.nonEmpty ?? decoder.artworkURL()
+        )
+    }
+
     static var preview: Recording {
         Recording(
             id: 1,
@@ -261,27 +190,6 @@ nonisolated extension Recording {
             size: 2_500_000_000,
             quality: "HD",
             genres: ["Drama"]
-        )
-    }
-
-    static var scheduledPreview: Recording {
-        Recording(
-            id: 2,
-            name: "Upcoming Show",
-            subtitle: nil,
-            desc: "A scheduled recording.",
-            startTime: Int(Date().addingTimeInterval(3600).timeIntervalSince1970),
-            duration: 1800,
-            channel: "NBC",
-            channelId: 2,
-            status: "Pending",
-            file: nil,
-            recurring: 100,
-            recurringParent: 100,
-            epgEventId: 12346,
-            size: nil,
-            quality: nil,
-            genres: ["Comedy"]
         )
     }
 }

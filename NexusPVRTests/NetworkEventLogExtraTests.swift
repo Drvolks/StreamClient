@@ -2,7 +2,7 @@
 //  NetworkEventLogExtraTests.swift
 //  NexusPVRTests
 //
-//  Additional tests for NetworkEventLog: formattedLog, consoleLine, event capping.
+//  Additional tests for NetworkEventLog: consoleLine, event capping.
 //
 
 import Testing
@@ -18,10 +18,10 @@ struct NetworkEventLogExtraTests {
         #expect(log.events.isEmpty)
     }
 
-    @Test("NetworkEventLog formattedLog is empty initially")
-    func formattedLogEmpty() {
+    @Test("NetworkEventLog is empty initially")
+    func emptyInitially() {
         let log = NetworkEventLog()
-        #expect(log.formattedLog.isEmpty)
+        #expect(log.events.isEmpty)
     }
 
     @Test("Only failed requests are printed to the console")
@@ -135,7 +135,6 @@ struct NetworkEventLogExtraTests {
             try? await Task.sleep(for: .milliseconds(100))
             log.clear()
             #expect(log.events.isEmpty)
-            #expect(log.formattedLog.isEmpty)
         }
     }
 }

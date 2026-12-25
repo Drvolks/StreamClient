@@ -190,19 +190,6 @@ struct LiveStreamKeepaliveOwnershipTests {
         #expect(LiveStreamKeepalive.interval < .seconds(15))
     }
 
-    // MARK: - Foreground re-authentication
-
-    /// Re-auth rotates the SID that owns the `/live` handle. Backgrounding while
-    /// PiP plays makes the foreground re-auth fire mid-stream, which orphaned the
-    /// handle and let NextPVR delete the timeshift buffer ~15s later.
-    @Test("Foreground re-auth is skipped while a live stream is open")
-    func foregroundAuthSkippedDuringLiveStream() {
-        #expect(!ForegroundAuthPolicy.shouldReauthenticate(isConfigured: true, hasActiveLiveStream: true))
-        #expect(ForegroundAuthPolicy.shouldReauthenticate(isConfigured: true, hasActiveLiveStream: false))
-        #expect(!ForegroundAuthPolicy.shouldReauthenticate(isConfigured: false, hasActiveLiveStream: false))
-        #expect(!ForegroundAuthPolicy.shouldReauthenticate(isConfigured: false, hasActiveLiveStream: true))
-    }
-
     @Test("A client with no live stream open reports none")
     func clientReportsNoLiveStreamWhenIdle() async throws {
         let client = NextPVRClient(config: ServerConfig(host: "demo", pin: "", useHTTPS: false))

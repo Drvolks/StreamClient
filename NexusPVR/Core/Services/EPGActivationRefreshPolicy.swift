@@ -18,7 +18,7 @@ import Foundation
 /// - while a refresh is already in flight, the new request is coalesced into it;
 /// - while a live stream is open, it's skipped: the player covers the page, and a
 ///   refresh that has to re-authenticate would rotate the SID that owns the
-///   server-side stream (see `ForegroundAuthPolicy`, #133);
+///   server-side stream (see `SessionStarter.resume`, #133);
 /// - when the data was fetched less than `minimumInterval` ago, a brief trip out
 ///   of the app doesn't re-download channels and the multi-day EPG.
 enum EPGActivationRefreshPolicy {

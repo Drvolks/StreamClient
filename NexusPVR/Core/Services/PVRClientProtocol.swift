@@ -70,6 +70,18 @@ protocol PVRClientProtocol: ObservableObject {
     func streamAuthHeaders() -> [String: String]
     func channelIconURL(channelId: Int) throws -> URL?
     func recordingArtworkURL(recordingId: Int, fanart: Bool) -> URL?
+
+    // Catch-up (#119), which only Dispatcharr has.
+
+    /// What the catch-up API calls the channel; nil until the channels are
+    /// loaded, or when the server has no catch-up.
+    func channelUUID(forChannelId id: Int) -> String?
+    /// Opens a session on the archive of a channel, from the program that aired
+    /// at `start`. `url` has to be read within 60 seconds, and the session ends
+    /// after 10 minutes without a read.
+    func startCatchupSession(channelUuid: String, start: Date) async throws -> (url: URL, id: String)
+    /// Frees the session's place on the server. Best-effort: it would expire anyway.
+    func endCatchupSession(_ sessionId: String) async
 }
 
 extension PVRClientProtocol {
@@ -97,4 +109,12 @@ extension PVRClientProtocol {
     var streamQualityNotice: String? { nil }
 
     func clearStreamQualityNotice() {}
+
+    func channelUUID(forChannelId id: Int) -> String? { nil }
+
+    func startCatchupSession(channelUuid: String, start: Date) async throws -> (url: URL, id: String) {
+        throw PVRClientError.catchupUnavailable
+    }
+
+    func endCatchupSession(_ sessionId: String) async {}
 }

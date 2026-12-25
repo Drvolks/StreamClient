@@ -26,61 +26,29 @@ nonisolated struct DispatcharrProgramRef: Codable {
         case description
         case tvgId = "tvg_id"
     }
+}
 
-    init(
-        id: Int?,
-        startTime: String?,
-        endTime: String?,
-        title: String?,
-        subTitle: String?,
-        description: String?,
-        tvgId: String?,
-        bannerURL: String?
-    ) {
-        self.id = id
-        self.startTime = startTime
-        self.endTime = endTime
-        self.title = title
-        self.subTitle = subTitle
-        self.description = description
-        self.tvgId = tvgId
-        self.bannerURL = bannerURL
-    }
-
+nonisolated extension DispatcharrProgramRef {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(Int.self, forKey: .id)
-        startTime = try container.decodeIfPresent(String.self, forKey: .startTime)
-        endTime = try container.decodeIfPresent(String.self, forKey: .endTime)
-        title = try container.decodeIfPresent(String.self, forKey: .title)
-        subTitle = try container.decodeIfPresent(String.self, forKey: .subTitle)
-        description = try container.decodeIfPresent(String.self, forKey: .description)
-        tvgId = try container.decodeIfPresent(String.self, forKey: .tvgId)
-
-        let dynamic = try decoder.container(keyedBy: DispatcharrDynamicCodingKey.self)
-        bannerURL = decodeFirstDispatcharrImageField(
-            from: dynamic,
-            keys: [
-                "banner", "banner_url", "series_banner", "series_image",
-                "poster", "poster_url", "artwork", "artwork_url",
-                "image", "image_url", "thumbnail", "thumbnail_url"
-            ]
+        func text(_ key: CodingKeys) throws -> String? { try container.decodeIfPresent(String.self, forKey: key) }
+        self.init(
+            id: try container.decodeIfPresent(Int.self, forKey: .id),
+            startTime: try text(.startTime), endTime: try text(.endTime),
+            title: try text(.title), subTitle: try text(.subTitle), description: try text(.description),
+            tvgId: try text(.tvgId), bannerURL: try decoder.artworkURL()
         )
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(id, forKey: .id)
-        try container.encodeIfPresent(startTime, forKey: .startTime)
-        try container.encodeIfPresent(endTime, forKey: .endTime)
-        try container.encodeIfPresent(title, forKey: .title)
-        try container.encodeIfPresent(subTitle, forKey: .subTitle)
-        try container.encodeIfPresent(description, forKey: .description)
-        try container.encodeIfPresent(tvgId, forKey: .tvgId)
+        let texts: [(CodingKeys, String?)] = [
+            (.startTime, startTime), (.endTime, endTime), (.title, title), (.subTitle, subTitle),
+            (.description, description), (.tvgId, tvgId)
+        ]
+        for (key, text) in texts { try container.encodeIfPresent(text, forKey: key) }
         // Keep using banner_url on outbound payloads.
-        if let bannerURL {
-            var dynamic = encoder.container(keyedBy: DispatcharrDynamicCodingKey.self)
-            try dynamic.encode(bannerURL, forKey: DispatcharrDynamicCodingKey(stringValue: "banner_url")!)
-        }
+        try encoder.encodeArtworkURL(bannerURL, as: "banner_url")
     }
 }

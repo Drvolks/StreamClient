@@ -1,12 +1,11 @@
 //
 //  SeriesCard.swift
-//  nextpvr-apple-client
+//  PVR Client
 //
-//  A series in the macOS and iOS Series index (Midnight): its poster with the
-//  unwatched count, then its name and episode counts.
+//  A series in the Series grid (Midnight): its poster with the unwatched count,
+//  then its name and episode counts
 //
 
-#if !os(tvOS)
 import SwiftUI
 
 struct SeriesCard: View {
@@ -17,19 +16,11 @@ struct SeriesCard: View {
     var body: some View {
         PosterCard(
             title: summary.name,
-            meta: counts,
+            meta: summary.counts(active: "recording"),
             posterURL: posterURL,
             badge: summary.unwatchedCount > 0 ? "\(summary.unwatchedCount) new" : nil,
             identifier: "series-card-\(summary.name)",
             action: action
         )
     }
-
-    private var counts: String {
-        var parts = ["\(summary.completed.count) recorded"]
-        if !summary.active.isEmpty { parts.append("\(summary.active.count) recording") }
-        if !summary.scheduled.isEmpty { parts.append("\(summary.scheduled.count) scheduled") }
-        return parts.joined(separator: " · ")
-    }
 }
-#endif

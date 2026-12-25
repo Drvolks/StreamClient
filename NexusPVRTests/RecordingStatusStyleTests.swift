@@ -50,21 +50,4 @@ struct RecordingStatusStyleTests {
         #expect(RecordingStatus.deleted.statusColor == Theme.error)
     }
 
-    @Test("statusIcon returns non-empty SF Symbol for all statuses")
-    func statusIconNonEmpty() {
-        let statuses: [RecordingStatus] = [.pending, .recording, .ready, .failed, .conflict, .deleted]
-        for s in statuses {
-            #expect(!s.statusIcon.isEmpty)
-        }
-    }
-
-    @Test("statusIcon returns expected symbols")
-    func statusIconExpected() {
-        #expect(RecordingStatus.pending.statusIcon == "clock")
-        #expect(RecordingStatus.recording.statusIcon == "record.circle")
-        #expect(RecordingStatus.ready.statusIcon == "checkmark.circle")
-        #expect(RecordingStatus.failed.statusIcon == "xmark.circle")
-        #expect(RecordingStatus.conflict.statusIcon == "exclamationmark.triangle")
-        #expect(RecordingStatus.deleted.statusIcon == "trash")
-    }
 }

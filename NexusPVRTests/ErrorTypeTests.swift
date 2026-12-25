@@ -2,7 +2,7 @@
 //  ErrorTypeTests.swift
 //  NexusPVRTests
 //
-//  Tests for NextPVRError and PVRClientError LocalizedError conformance.
+//  Tests for PVRClientError and PVRClientError LocalizedError conformance.
 //
 
 import Testing
@@ -11,36 +11,7 @@ import Foundation
 
 struct ErrorTypeTests {
 
-    // MARK: - NextPVRError
-
-    @Test("NextPVRError notConfigured has expected message")
-    func nextNotConfigured() {
-        #expect(NextPVRError.notConfigured.errorDescription == "Server not configured")
-    }
-
-    @Test("NextPVRError authenticationFailed mentions PIN")
-    func nextAuthFailed() {
-        let desc = NextPVRError.authenticationFailed.errorDescription ?? ""
-        #expect(desc.contains("PIN"))
-    }
-
-    @Test("NextPVRError sessionExpired mentions reconnect")
-    func nextSessionExpired() {
-        let desc = NextPVRError.sessionExpired.errorDescription ?? ""
-        #expect(desc.lowercased().contains("reconnect"))
-    }
-
-    @Test("NextPVRError invalidResponse has expected message")
-    func nextInvalidResponse() {
-        #expect(NextPVRError.invalidResponse.errorDescription == "Invalid response from server")
-    }
-
-    @Test("NextPVRError apiError returns the wrapped message verbatim")
-    func nextApiError() {
-        #expect(NextPVRError.apiError("custom failure").errorDescription == "custom failure")
-    }
-
-    @Test("NextPVRError networkError with DecodingError suggests URL is incorrect")
+    @Test("PVRClientError networkError with DecodingError suggests URL is incorrect")
     func nextDecodingErrorHint() {
         struct DummyKey: CodingKey {
             var stringValue: String
@@ -52,45 +23,19 @@ struct ErrorTypeTests {
             DummyKey(stringValue: "x")!,
             DecodingError.Context(codingPath: [], debugDescription: "missing")
         )
-        let err = NextPVRError.networkError(decodingError)
+        let err = PVRClientError.networkError(decodingError)
         let desc = err.errorDescription ?? ""
         #expect(desc.lowercased().contains("server url"))
     }
-
-    @Test("NextPVRError networkError with plain URLError includes the underlying message")
-    func nextGenericNetworkError() {
-        let underlying = URLError(.notConnectedToInternet)
-        let err = NextPVRError.networkError(underlying)
-        let desc = err.errorDescription ?? ""
-        #expect(desc.hasPrefix("Network error:"))
-    }
-
-    @Test("NextPVRError localizedDescription is never empty")
-    func nextLocalizedNonEmpty() {
-        let cases: [NextPVRError] = [
-            .notConfigured,
-            .authenticationFailed,
-            .sessionExpired,
-            .invalidResponse,
-            .apiError("x"),
-            .networkError(URLError(.badURL))
-        ]
-        for c in cases {
-            #expect((c.errorDescription ?? "").isEmpty == false)
-        }
-    }
-
-    // MARK: - PVRClientError
 
     @Test("PVRClientError notConfigured has expected message")
     func clientNotConfigured() {
         #expect(PVRClientError.notConfigured.errorDescription == "Server not configured")
     }
 
-    @Test("PVRClientError authenticationFailed mentions credentials")
+    @Test("PVRClientError authenticationFailed mentions the PIN on NextPVR")
     func clientAuthFailed() {
-        let desc = PVRClientError.authenticationFailed.errorDescription ?? ""
-        #expect(desc.lowercased().contains("credentials"))
+        #expect(PVRClientError.authenticationFailed.errorDescription == "Authentication failed. Check your PIN.")
     }
 
     @Test("PVRClientError apiError returns wrapped message")

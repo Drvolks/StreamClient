@@ -170,10 +170,7 @@ final class ActivePlayerSession: ActivePlayerSessionManaging {
     }
 
     func detachFromView() {
-        player?.onPositionUpdate = nil
-        player?.onPlaybackEnded = nil
-        player?.onPlaybackRestarted = nil
-        player?.onVideoInfoUpdate = nil
+        player?.callbacks = MPVPlayerCallbacks()
     }
 
     func teardown() {

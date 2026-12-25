@@ -11,31 +11,12 @@
 
 import Foundation
 
-nonisolated struct DispatcharrOutputProfile: Identifiable, Decodable, Sendable, Hashable {
+nonisolated struct DispatcharrOutputProfile: Identifiable, Sendable, Hashable {
     let id: Int
     let name: String
     /// Dispatcharr only honours `?output_profile=` for active profiles, so an
     /// inactive one must be treated as unavailable rather than sent.
-    let isActive: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case id, name
-        case isActive = "is_active"
-    }
-
-    init(id: Int, name: String, isActive: Bool = true) {
-        self.id = id
-        self.name = name
-        self.isActive = isActive
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(Int.self, forKey: .id)
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Profile #\(id)"
-        // Older payloads may omit the flag; a listed profile is active by default.
-        isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
-    }
+    var isActive = true
 
     /// Query parameter name Dispatcharr's live proxy reads.
     static let queryItemName = "output_profile"
@@ -96,5 +77,23 @@ nonisolated struct DispatcharrOutputProfile: Identifiable, Decodable, Sendable, 
                 + "playing the original stream."
         }
         return .unavailable(profileId: selectedId, notice: notice)
+    }
+}
+
+nonisolated extension DispatcharrOutputProfile: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case isActive = "is_active"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(Int.self, forKey: .id)
+        self.init(
+            id: id,
+            name: try container.decodeIfPresent(String.self, forKey: .name) ?? "Profile #\(id)",
+            // Older payloads may omit the flag; a listed profile is active by default.
+            isActive: try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
+        )
     }
 }

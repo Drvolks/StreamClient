@@ -2,302 +2,115 @@
 //  ServerConfigTests.swift
 //  NexusPVRTests
 //
-//  Tests for ServerConfig URL parsing and computed properties.
+//  Server addresses, credentials and decoding
 //
 
-import Testing
 import Foundation
+import Testing
 @testable import NextPVR
 
 struct ServerConfigTests {
-
-    // MARK: - Helpers
-
     private func config(
-        host: String,
-        port: Int? = nil,
-        useHTTPS: Bool = false,
-        username: String = "",
-        password: String = "",
-        apiKey: String = ""
+        host: String, port: Int? = nil, useHTTPS: Bool = false, username: String = "", password: String = "", apiKey: String = ""
     ) -> ServerConfig {
         ServerConfig(
-            host: host,
-            port: port,
-            pin: "",
-            username: username,
-            password: password,
-            apiKey: apiKey,
-            useHTTPS: useHTTPS
+            host: host, port: port, pin: "", username: username, password: password, apiKey: apiKey, useHTTPS: useHTTPS
         )
     }
 
-    // MARK: - baseURL
+    // MARK: - Address
 
-    @Test("baseURL uses http when useHTTPS is false")
-    func baseURL_defaultsHTTPWhenNoScheme() {
-        let c = config(host: "example.com", useHTTPS: false)
-        #expect(c.baseURL == "http://example.com")
+    @Test("The address typed gives the base URL", arguments: [
+        ("example.com", nil, false, "http://example.com"), ("example.com", nil, true, "https://example.com"),
+        ("example.com", 9191, false, "http://example.com:9191"), ("example.com:9191", nil, false, "http://example.com:9191"),
+        ("example.com", 80, false, "http://example.com"), ("example.com", 443, true, "https://example.com"),
+        ("https://example.com", nil, false, "https://example.com"), ("http://example.com", nil, true, "http://example.com"),
+        ("  example.com/  ", nil, false, "http://example.com"), ("example.com/api/v1", nil, false, "http://example.com/api/v1"),
+        ("https://example.com:8443/api", nil, false, "https://example.com:8443/api"),
+        ("my server", nil, false, "http://my%20server")
+    ] as [(String, Int?, Bool, String)])
+    func baseURL(host: String, port: Int?, useHTTPS: Bool, expected: String) {
+        #expect(config(host: host, port: port, useHTTPS: useHTTPS).baseURL == expected)
     }
 
-    @Test("baseURL uses https when useHTTPS is true")
-    func baseURL_usesHTTPSFromFlag() {
-        let c = config(host: "example.com", useHTTPS: true)
-        #expect(c.baseURL == "https://example.com")
+    @Test("ServerAddress splits what the user typed")
+    func serverAddress_parts() {
+        let full = ServerAddress(" HTTPS://example.com:8443/api/ ")
+        #expect(full.scheme == "https" && full.host == "example.com" && full.port == 8443 && full.path == "/api")
+        let bare = ServerAddress("myserver/path:80")
+        #expect(bare.scheme == nil && bare.host == "myserver" && bare.port == nil && bare.path == "/path:80")
+        #expect(ServerAddress("myserver:abc").host == "myserver:abc")
     }
 
-    @Test("baseURL appends explicit non-default port")
-    func baseURL_appendsExplicitPort() {
-        let c = config(host: "example.com", port: 9191, useHTTPS: false)
-        #expect(c.baseURL == "http://example.com:9191")
+    @Test("The address to edit has its scheme, and its port unless it is the usual one", arguments: [
+        ("", nil, false, ""), ("http://example.com", nil, true, "http://example.com"),
+        ("example.com", 8080, false, "http://example.com:8080"),
+        ("example.com", 80, false, "http://example.com"), ("example.com", 443, true, "https://example.com")
+    ] as [(String, Int?, Bool, String)])
+    func editableURL(host: String, port: Int?, useHTTPS: Bool, expected: String) {
+        #expect(config(host: host, port: port, useHTTPS: useHTTPS).editableURL == expected)
     }
 
-    @Test("baseURL omits port when it equals scheme default")
-    func baseURL_omitsDefaultPort() {
-        let http = config(host: "example.com", port: 80, useHTTPS: false)
-        let https = config(host: "example.com", port: 443, useHTTPS: true)
-        #expect(http.baseURL == "http://example.com")
-        #expect(https.baseURL == "https://example.com")
+    @Test("The port is the one set, else the scheme's; the address shown only has the former")
+    func ports() {
+        #expect(config(host: "x", port: 9191).effectivePort == 9191)
+        #expect(config(host: "x").effectivePort == 80)
+        #expect(config(host: "x", useHTTPS: true).effectivePort == 443)
+        #expect(config(host: "192.168.1.100", port: 8866).displayAddress == "192.168.1.100:8866")
+        #expect(config(host: "example.com").displayAddress == "example.com")
     }
 
-    @Test("baseURL extracts embedded port from host")
-    func baseURL_extractsEmbeddedPort() {
-        let c = config(host: "example.com:9191", useHTTPS: false)
-        #expect(c.baseURL == "http://example.com:9191")
+    // MARK: - Credentials and demo mode
+
+    @Test("Only the credentials in use are kept")
+    func withCredentials() {
+        let both = config(host: "x", username: "u", password: "p", apiKey: "k")
+        #expect(both.withCredentials(usingApiKey: true) == config(host: "x", apiKey: "k"))
+        #expect(both.withCredentials(usingApiKey: false) == config(host: "x", username: "u", password: "p"))
     }
 
-    @Test("baseURL preserves explicit https scheme in host over useHTTPS flag")
-    func baseURL_explicitSchemeWinsOverFlag() {
-        let c = config(host: "https://example.com", useHTTPS: false)
-        #expect(c.baseURL == "https://example.com")
-    }
-
-    @Test("baseURL preserves explicit http scheme in host over useHTTPS flag")
-    func baseURL_explicitHTTPSchemeWins() {
-        let c = config(host: "http://example.com", useHTTPS: true)
-        #expect(c.baseURL == "http://example.com")
-    }
-
-    @Test("baseURL strips trailing slash")
-    func baseURL_stripsTrailingSlash() {
-        let c = config(host: "example.com/", useHTTPS: false)
-        #expect(c.baseURL == "http://example.com")
-    }
-
-    @Test("baseURL trims leading and trailing whitespace")
-    func baseURL_trimsWhitespace() {
-        let c = config(host: "  example.com  ", useHTTPS: false)
-        #expect(c.baseURL == "http://example.com")
-    }
-
-    @Test("baseURL preserves path component")
-    func baseURL_includesPath() {
-        let c = config(host: "example.com/api/v1", useHTTPS: false)
-        #expect(c.baseURL == "http://example.com/api/v1")
-    }
-
-    @Test("baseURL combines scheme, embedded port, and path")
-    func baseURL_combinesEverything() {
-        let c = config(host: "https://example.com:8443/api", useHTTPS: false)
-        #expect(c.baseURL == "https://example.com:8443/api")
-    }
-
-    @Test("baseURL percent-encodes spaces in host")
-    func baseURL_percentEncodesHost() {
-        let c = config(host: "my server", useHTTPS: false)
-        // " " → "%20"
-        #expect(c.baseURL.contains("%20"))
-    }
-
-    // MARK: - explicitHostPort
-
-    @Test("explicitHostPort returns numeric port from host")
-    func explicitHostPort_parsesSimple() {
-        #expect(config(host: "myserver:9191").explicitHostPort == 9191)
-    }
-
-    @Test("explicitHostPort strips scheme prefix before parsing")
-    func explicitHostPort_stripsScheme() {
-        #expect(config(host: "http://myserver:9191").explicitHostPort == 9191)
-        #expect(config(host: "https://myserver:9191").explicitHostPort == 9191)
-    }
-
-    @Test("explicitHostPort returns nil when no colon")
-    func explicitHostPort_nilWhenNoColon() {
-        #expect(config(host: "myserver").explicitHostPort == nil)
-    }
-
-    @Test("explicitHostPort returns nil for non-numeric port")
-    func explicitHostPort_nilForNonNumeric() {
-        #expect(config(host: "myserver:abc").explicitHostPort == nil)
-    }
-
-    @Test("explicitHostPort ignores colons in path")
-    func explicitHostPort_ignoresPathColons() {
-        #expect(config(host: "myserver/path:80").explicitHostPort == nil)
-    }
-
-    // MARK: - hasExplicitScheme / hasExplicitPort
-
-    @Test("hasExplicitScheme detects http and https, case-insensitive")
-    func hasExplicitScheme_variants() {
-        #expect(config(host: "http://example.com").hasExplicitScheme)
-        #expect(config(host: "https://example.com").hasExplicitScheme)
-        #expect(config(host: "HTTPS://example.com").hasExplicitScheme)
-        #expect(config(host: "example.com").hasExplicitScheme == false)
-    }
-
-    @Test("hasExplicitPort detects numeric port in host field")
-    func hasExplicitPort_detects() {
-        #expect(config(host: "example.com:9191").hasExplicitPort)
-        #expect(config(host: "https://example.com:9191/path").hasExplicitPort)
-        #expect(config(host: "example.com").hasExplicitPort == false)
-        #expect(config(host: "example.com:abc").hasExplicitPort == false)
-    }
-
-    // MARK: - editableURL
-
-    @Test("editableURL returns empty string for empty host")
-    func editableURL_emptyHost() {
-        #expect(config(host: "").editableURL == "")
-    }
-
-    @Test("editableURL returns host as-is when scheme is present")
-    func editableURL_schemePassThrough() {
-        let c = config(host: "http://example.com", useHTTPS: true)
-        #expect(c.editableURL == "http://example.com")
-    }
-
-    @Test("editableURL folds scheme and non-default port into host")
-    func editableURL_foldsSchemeAndPort() {
-        let c = config(host: "example.com", port: 8080, useHTTPS: false)
-        #expect(c.editableURL == "http://example.com:8080")
-    }
-
-    @Test("editableURL omits default port for scheme")
-    func editableURL_omitsDefaultPort() {
-        let http = config(host: "example.com", port: 80, useHTTPS: false)
-        let https = config(host: "example.com", port: 443, useHTTPS: true)
-        #expect(http.editableURL == "http://example.com")
-        #expect(https.editableURL == "https://example.com")
-    }
-
-    // MARK: - isDemoMode / isConfigured
-
-    @Test("isDemoMode detects host = demo (case-insensitive)")
-    func isDemoMode_host() {
+    @Test("Demo mode is a host or credentials named demo")
+    func isDemoMode() {
         #expect(config(host: "demo").isDemoMode)
         #expect(config(host: "DEMO").isDemoMode)
-    }
-
-    @Test("isDemoMode detects demo credentials")
-    func isDemoMode_credentials() {
         #expect(config(host: "example.com", username: "demo", password: "demo").isDemoMode)
         #expect(config(host: "example.com", apiKey: "demo").isDemoMode)
+        #expect(!config(host: "example.com", username: "user", password: "pass").isDemoMode)
     }
 
-    @Test("isDemoMode is false for normal configuration")
-    func isDemoMode_normal() {
-        let c = config(host: "example.com", username: "user", password: "pass")
-        #expect(c.isDemoMode == false)
-    }
-
-    @Test("isMockServer identifies the local demo fixture")
-    func isMockServer_fixture() {
-        #expect(config(host: "demo", port: 9191).isMockServer)
-        #expect(config(host: "DEMO", port: 9191).isMockServer)
-        #expect(config(host: "localhost", port: 9191).isMockServer)
-        #expect(config(host: "127.0.0.1", port: 9191).isMockServer)
-        #expect(config(host: "demo", port: 9192).isMockServer == false)
-        #expect(config(host: "example.com", port: 9191).isMockServer == false)
-    }
-
-    @Test("isConfigured true when host is set")
-    func isConfigured_withHost() {
+    @Test("A configuration needs a host, except in demo mode")
+    func isConfigured() {
         #expect(config(host: "example.com").isConfigured)
-    }
-
-    @Test("isConfigured true for demo mode even with empty host")
-    func isConfigured_demoEmptyHost() {
         #expect(config(host: "", username: "demo", password: "demo").isConfigured)
+        #expect(!config(host: "").isConfigured)
     }
 
-    @Test("isConfigured false for blank config")
-    func isConfigured_blank() {
-        #expect(config(host: "").isConfigured == false)
+    @Test("isMockServer identifies the local demo fixture", arguments: [
+        ("demo", 9191, true), ("DEMO", 9191, true), ("localhost", 9191, true), ("127.0.0.1", 9191, true),
+        ("demo", 9192, false), ("example.com", 9191, false)
+    ])
+    func isMockServer(host: String, port: Int, expected: Bool) {
+        #expect(config(host: host, port: port).isMockServer == expected)
     }
 
-    // MARK: - effectivePort
+    // MARK: - Decoding
 
-    @Test("effectivePort returns explicit port when set")
-    func effectivePort_explicit() {
-        #expect(config(host: "x", port: 9191).effectivePort == 9191)
+    private func decode(_ json: String) throws -> ServerConfig {
+        try JSONDecoder().decode(ServerConfig.self, from: Data(json.utf8))
     }
 
-    @Test("effectivePort defaults to 80 for http, 443 for https")
-    func effectivePort_defaults() {
-        #expect(config(host: "x", useHTTPS: false).effectivePort == 80)
-        #expect(config(host: "x", useHTTPS: true).effectivePort == 443)
-    }
-
-    // MARK: - Codable round-trip
-
-    @Test("ServerConfig encode/decode preserves fields")
-    func codable_roundTrip() throws {
+    @Test("Every field survives a round trip")
+    func roundTrip() throws {
         let original = ServerConfig(
-            host: "example.com",
-            port: 9191,
-            pin: "1234",
-            username: "admin",
-            password: "secret",
-            apiKey: "abc",
-            useHTTPS: true
+            host: "example.com", port: 9191, pin: "1234", username: "admin", password: "secret", apiKey: "abc", useHTTPS: true
         )
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(ServerConfig.self, from: data)
-        #expect(decoded == original)
+        #expect(try JSONDecoder().decode(ServerConfig.self, from: JSONEncoder().encode(original)) == original)
     }
 
-    @Test("ServerConfig decode treats port 0 as nil")
-    func codable_portZeroBecomesNil() throws {
-        let json = #"{"host":"example.com","port":0,"pin":"","username":"","password":"","apiKey":"","useHTTPS":false}"#
-        let decoded = try JSONDecoder().decode(ServerConfig.self, from: Data(json.utf8))
-        #expect(decoded.port == nil)
-    }
-
-    @Test("ServerConfig decode defaults pin/username/password/apiKey to empty strings when missing")
-    func codable_optionalStringDefaults() throws {
-        // Only host and useHTTPS are required; everything else should default.
-        let json = #"{"host":"example.com","useHTTPS":true}"#
-        let decoded = try JSONDecoder().decode(ServerConfig.self, from: Data(json.utf8))
-        #expect(decoded.pin == "")
-        #expect(decoded.username == "")
-        #expect(decoded.password == "")
-        #expect(decoded.apiKey == "")
-        #expect(decoded.port == nil)
-    }
-
-    @Test("ServerConfig decode defaults only pin when pin is missing")
-    func codable_missingPinOnly() throws {
-        let json = #"{"host":"x","username":"u","password":"p","apiKey":"k","useHTTPS":false}"#
-        let decoded = try JSONDecoder().decode(ServerConfig.self, from: Data(json.utf8))
-        #expect(decoded.pin == "")
-        #expect(decoded.username == "u")
-        #expect(decoded.password == "p")
-        #expect(decoded.apiKey == "k")
-    }
-
-    // MARK: - displayAddress
-
-    @Test("displayAddress includes the port when one is set")
-    func displayAddress_withPort() {
-        let c = config(host: "192.168.1.100", port: 8866)
-        #expect(c.displayAddress == "192.168.1.100:8866")
-    }
-
-    @Test("displayAddress is just the host when port is nil")
-    func displayAddress_withoutPort() {
-        let c = config(host: "example.com")
-        #expect(c.displayAddress == "example.com")
+    @Test("Missing fields are empty, and port 0 is none")
+    func defaults() throws {
+        #expect(try decode(#"{"host":"example.com","useHTTPS":true}"#) == config(host: "example.com", useHTTPS: true))
+        #expect(try decode(#"{"host":"x","port":0,"username":"u","password":"p","apiKey":"k","useHTTPS":false}"#)
+            == config(host: "x", username: "u", password: "p", apiKey: "k"))
     }
 }

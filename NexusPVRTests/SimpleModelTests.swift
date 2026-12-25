@@ -2,7 +2,7 @@
 //  SimpleModelTests.swift
 //  NexusPVRTests
 //
-//  Tests for small models and enums: PlayerStats, SubtitleMode,
+//  Tests for small models and enums: SubtitleMode,
 //  ChannelGroup, ChannelProfile, RecordingsFilter, WatchedChannel.
 //
 
@@ -12,49 +12,6 @@ import Foundation
 
 @MainActor
 struct SimpleModelTests {
-
-    // MARK: - PlayerStats
-
-    @Test("PlayerStats default initializer zeroes all fields")
-    func playerStatsDefault() {
-        let stats = PlayerStats()
-        #expect(stats.avgFps == 0)
-        #expect(stats.avgBitrateKbps == 0)
-        #expect(stats.totalDroppedFrames == 0)
-        #expect(stats.totalDecoderDroppedFrames == 0)
-        #expect(stats.totalVoDelayedFrames == 0)
-        #expect(stats.maxAvsync == 0)
-    }
-
-    @Test("PlayerStats Codable round-trip preserves all fields")
-    func playerStatsRoundTrip() throws {
-        var stats = PlayerStats()
-        stats.avgFps = 59.94
-        stats.avgBitrateKbps = 12_000
-        stats.totalDroppedFrames = 17
-        stats.totalDecoderDroppedFrames = 3
-        stats.totalVoDelayedFrames = 9
-        stats.maxAvsync = 0.042
-
-        let data = try JSONEncoder().encode(stats)
-        let decoded = try JSONDecoder().decode(PlayerStats.self, from: data)
-        #expect(decoded.avgFps == stats.avgFps)
-        #expect(decoded.avgBitrateKbps == stats.avgBitrateKbps)
-        #expect(decoded.totalDroppedFrames == stats.totalDroppedFrames)
-        #expect(decoded.totalDecoderDroppedFrames == stats.totalDecoderDroppedFrames)
-        #expect(decoded.totalVoDelayedFrames == stats.totalVoDelayedFrames)
-        #expect(decoded.maxAvsync == stats.maxAvsync)
-    }
-
-    @Test("PlayerStats requires all fields when decoding (no custom init(from:))")
-    func playerStatsStrictDecode() {
-        // PlayerStats uses the synthesized Codable conformance, which requires
-        // every var-with-default to be present in the JSON. This test pins that
-        // behavior so a future switch to a custom init(from:) would be caught.
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(PlayerStats.self, from: Data(#"{"avgFps": 30}"#.utf8))
-        }
-    }
 
     // MARK: - SubtitleMode
 

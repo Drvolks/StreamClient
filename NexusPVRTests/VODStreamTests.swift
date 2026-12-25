@@ -65,16 +65,16 @@ struct VODStreamTests {
     @Test("A chosen movie stream is asked for by stream id and account")
     func movieStreamQuery() {
         let stream = VODStream(id: 12, accountId: 3, accountName: "Strong", streamId: "771230")
-        #expect(DispatcharrVODRequest.movieStreamURL(baseURL: base, uuid: "abc", stream: stream)?.absoluteString
+        #expect(DispatcharrVODRequest.streamURL(baseURL: base, for: VODPlayable(uuid: "abc", title: "", isEpisode: false), stream: stream)?.absoluteString
                 == "\(base)/proxy/vod/movie/abc?stream_id=771230&m3u_account_id=3")
     }
 
     @Test("A series source is asked for by account, and no choice leaves the URL as it was")
     func episodeStreamQuery() {
         let source = VODStream(id: 5, accountId: 2, accountName: "Backup")
-        #expect(DispatcharrVODRequest.episodeStreamURL(baseURL: base, uuid: "ep", stream: source)?.absoluteString
+        #expect(DispatcharrVODRequest.streamURL(baseURL: base, for: VODPlayable(uuid: "ep", title: "", isEpisode: true), stream: source)?.absoluteString
                 == "\(base)/proxy/vod/episode/ep?m3u_account_id=2")
-        #expect(DispatcharrVODRequest.episodeStreamURL(baseURL: base, uuid: "ep", stream: nil)?.absoluteString
+        #expect(DispatcharrVODRequest.streamURL(baseURL: base, for: VODPlayable(uuid: "ep", title: "", isEpisode: true), stream: nil)?.absoluteString
                 == "\(base)/proxy/vod/episode/ep")
     }
 

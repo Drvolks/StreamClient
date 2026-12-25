@@ -2,8 +2,7 @@
 //  EPGCacheTests.swift
 //  NexusPVRTests
 //
-//  Tests for EPGCache channel filtering, program access, and invalidation
-//  (non-network logic only).
+//  Loading, refreshing and merging the guide, and finding programs in it
 //
 
 import Testing
@@ -22,16 +21,7 @@ struct EPGCacheTests {
     }
 
     private func makeProgram(id: Int, start: Date) -> Program {
-        Program(
-            id: id,
-            name: "Program \(id)",
-            subtitle: nil,
-            desc: nil,
-            start: Int(start.timeIntervalSince1970),
-            end: Int(start.addingTimeInterval(3600).timeIntervalSince1970),
-            genres: nil,
-            channelId: id
-        )
+        .fixture(id: id, start: start, channelId: id)
     }
 
     // MARK: - Invalidation
@@ -40,14 +30,12 @@ struct EPGCacheTests {
     func invalidateClearsEverything() {
         let cache = EPGCache()
         cache.channels = makeChannels()
-        cache.visibleChannels = makeChannels()
         cache.channelProfiles = [ChannelProfile(id: 1, name: "Test", channels: [1])]
         cache.channelGroups = [ChannelGroup(id: 1, name: "Sports")]
 
         cache.invalidate()
 
         #expect(cache.channels.isEmpty)
-        #expect(cache.visibleChannels.isEmpty)
         #expect(cache.channelProfiles.isEmpty)
         #expect(cache.channelGroups.isEmpty)
         #expect(cache.hasLoaded == false)
@@ -98,322 +86,15 @@ struct EPGCacheTests {
     func refreshUnconfiguredKeepsData() async {
         let cache = EPGCache()
         cache.channels = makeChannels()
-        cache.visibleChannels = makeChannels()
 
         await cache.refresh(using: PVRClient(config: ServerConfig(host: "", pin: "", useHTTPS: false)))
 
         // Unlike reloadData (which invalidates first), refresh must never blank
         // the grid — the user keeps seeing the channels they had.
         #expect(cache.channels.count == 3)
-        #expect(cache.visibleChannels.count == 3)
         #expect(cache.error != nil)
         #expect(cache.isRefreshing == false)
     }
-
-    @Test("isRefreshing initially false")
-    func isRefreshingInitiallyFalse() {
-        let cache = EPGCache()
-        #expect(cache.isRefreshing == false)
-    }
-
-    // MARK: - Channel Filtering
-
-    @Test("filteredChannels returns all when search is empty")
-    func filteredChannelsEmptySearch() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        #expect(cache.filteredChannels(matching: "").count == 3)
-    }
-
-    @Test("filteredChannels filters by name")
-    func filteredChannelsByName() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        let results = cache.filteredChannels(matching: "abc")
-        #expect(results.count == 1)
-        #expect(results.first?.name == "ABC News")
-    }
-
-    @Test("filteredChannels filters by name case-insensitively")
-    func filteredChannelsByNameCaseInsensitive() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        let results = cache.filteredChannels(matching: "NEWS")
-        #expect(results.count == 1)
-        #expect(results.first?.name == "ABC News")
-    }
-
-    @Test("filteredChannels filters by number")
-    func filteredChannelsByNumber() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        let results = cache.filteredChannels(matching: "2")
-        #expect(results.count == 1)
-        #expect(results.first?.number == 2)
-    }
-
-    @Test("filteredChannels returns all for text without match")
-    func filteredChannelsNoMatch() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        let results = cache.filteredChannels(matching: "XYZ")
-        #expect(results.isEmpty)
-    }
-
-    @Test("channels(inProfile:) returns all when profileId is nil")
-    func channelsInProfileNil() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        #expect(cache.channels(inProfile: nil).count == 3)
-    }
-
-    @Test("channels(inProfile:) filters by profile channel IDs")
-    func channelsInProfileFilters() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        cache.channelProfiles = [ChannelProfile(id: 1, name: "Favorites", channels: [1, 3])]
-        let results = cache.channels(inProfile: 1)
-        #expect(results.count == 2)
-        #expect(results.map(\.id).sorted() == [1, 3])
-    }
-
-    @Test("channels(inProfile:) returns empty for non-matching profile")
-    func channelsInProfileNoMatch() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        cache.channelProfiles = [ChannelProfile(id: 1, name: "Empty", channels: [999])]
-        #expect(cache.channels(inProfile: 1).isEmpty)
-    }
-
-    @Test("channels(inProfile:) returns all for unknown profile ID")
-    func channelsInProfileUnknown() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        #expect(cache.channels(inProfile: 99).count == 3)
-    }
-
-    @Test("channels(inGroup:) returns all when groupId is nil")
-    func channelsInGroupNil() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        #expect(cache.channels(inGroup: nil).count == 3)
-    }
-
-    @Test("channels(inGroup:) filters by groupId")
-    func channelsInGroupFilters() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        let results = cache.channels(inGroup: 10)
-        #expect(results.count == 2)
-        #expect(results.map(\.id).sorted() == [1, 2])
-    }
-
-    @Test("channels(inGroup:) returns empty for unknown groupId")
-    func channelsInGroupUnknown() {
-        let cache = EPGCache()
-        cache.visibleChannels = makeChannels()
-        #expect(cache.channels(inGroup: 99).isEmpty)
-    }
-
-    // MARK: - Name-based channel groups (#158)
-
-    @Test("channels(inGroup:) matches multi-group membership")
-    func channelsInGroupMatchesGroupIds() {
-        let cache = EPGCache()
-        cache.visibleChannels = [
-            Channel(id: 1, name: "A", number: 1, groupIds: [30, 40]),
-            Channel(id: 2, name: "B", number: 2, groupIds: [40]),
-            Channel(id: 3, name: "C", number: 3)
-        ]
-        #expect(cache.channels(inGroup: 30).map(\.id) == [1])
-        #expect(cache.channels(inGroup: 40).map(\.id) == [1, 2])
-        #expect(cache.channels(inGroup: 50).isEmpty)
-        #expect(cache.channels(inGroup: nil).count == 3)
-    }
-
-    // MARK: - Group search (sidebar dropdown, #158)
-
-    private var searchGroups: [ChannelGroup] {
-        [ChannelGroup(name: "Sports"), ChannelGroup(name: "Sports Extra"), ChannelGroup(name: "News"), ChannelGroup(name: "Empty")]
-    }
-
-    private var searchChannels: [Channel] {
-        [
-            Channel(id: 1, name: "A", number: 1, groupIds: [ChannelGroup.stableId(forName: "Sports")]),
-            Channel(id: 2, name: "B", number: 2, groupIds: [ChannelGroup.stableId(forName: "Sports Extra")]),
-            Channel(id: 3, name: "C", number: 3, groupIds: [ChannelGroup.stableId(forName: "News")])
-        ]
-    }
-
-    @Test("Populated groups exclude groups with no channels")
-    func populatedGroupsExcludesEmpty() {
-        let groups = EPGCache.channelGroups(searchGroups, populatedIn: searchChannels)
-        #expect(groups.map(\.name) == ["Sports", "Sports Extra", "News"])
-    }
-
-    @Test("Populated groups preserve the server's order")
-    func populatedGroupsKeepOrder() {
-        let reversed: [ChannelGroup] = searchGroups.reversed()
-        let groups = EPGCache.channelGroups(reversed, populatedIn: searchChannels)
-        #expect(groups.map(\.name) == ["News", "Sports Extra", "Sports"])
-    }
-
-    @Test("Populated groups are empty when no channel has any membership")
-    func populatedGroupsWithoutMembership() {
-        let channels = [Channel(id: 1, name: "A", number: 1)]
-        #expect(EPGCache.channelGroups(searchGroups, populatedIn: channels).isEmpty)
-    }
-
-    @Test("Populated groups count Dispatcharr's single-groupId membership")
-    func populatedGroupsMatchLegacyGroupId() {
-        let group = ChannelGroup(id: 10, name: "Movies")
-        let channels = [Channel(id: 1, name: "A", number: 1, groupId: 10)]
-        #expect(EPGCache.channelGroups([group], populatedIn: channels).map(\.id) == [10])
-    }
-
-    @Test("Group search matches every group whose name contains the query")
-    func groupSearchMatchesByName() {
-        let matches = EPGCache.channelGroups(searchGroups, matching: "sport", in: searchChannels)
-        #expect(matches.map(\.name) == ["Sports", "Sports Extra"])
-    }
-
-    @Test("Group search is case-insensitive")
-    func groupSearchIgnoresCase() {
-        let matches = EPGCache.channelGroups(searchGroups, matching: "NEWS", in: searchChannels)
-        #expect(matches.map(\.name) == ["News"])
-    }
-
-    @Test("Group search hides groups with no channels")
-    func groupSearchHidesEmptyGroups() {
-        let matches = EPGCache.channelGroups(searchGroups, matching: "empty", in: searchChannels)
-        #expect(matches.isEmpty)
-    }
-
-    @Test("An empty query matches no groups rather than all of them")
-    func groupSearchEmptyQuery() {
-        #expect(EPGCache.channelGroups(searchGroups, matching: "", in: searchChannels).isEmpty)
-    }
-
-    @Test("Group search finds nothing when the server reported no groups")
-    func groupSearchWithoutGroups() {
-        #expect(EPGCache.channelGroups([], matching: "sport", in: searchChannels).isEmpty)
-    }
-
-    @Test("Group search counts Dispatcharr's single-groupId membership too")
-    func groupSearchMatchesLegacyGroupId() {
-        let group = ChannelGroup(id: 10, name: "Movies")
-        let channels = [Channel(id: 1, name: "A", number: 1, groupId: 10)]
-        #expect(EPGCache.channelGroups([group], matching: "mov", in: channels).map(\.id) == [10])
-    }
-
-    @Test("Group search on the cache reads the unfiltered sidebar snapshot")
-    func groupSearchUsesSidebarSnapshot() {
-        let cache = EPGCache()
-        // guideSidebarChannels is only populated by a load, so an untouched
-        // cache must not surface groups it cannot back with channels.
-        cache.channelGroups = searchGroups
-        cache.visibleChannels = searchChannels
-        #expect(cache.channelGroups(matching: "sport").isEmpty)
-    }
-
-    #if !DISPATCHERPVR
-    private func makeUngroupedChannels() -> [Channel] {
-        [
-            Channel(id: 1, name: "Sports One", number: 1),
-            Channel(id: 2, name: "News One", number: 2),
-            Channel(id: 3, name: "Movie One", number: 3)
-        ]
-    }
-
-    private func populate(_ cache: EPGCache, with channels: [Channel]) {
-        cache.channels = channels
-        cache.visibleChannels = channels
-        cache.applyChannelGroups(.empty)
-    }
-
-    @Test("applyChannelGroups publishes groups and stamps membership")
-    func applyChannelGroupsStampsMembership() {
-        let sports = ChannelGroup(name: "Sports")
-        let news = ChannelGroup(name: "News")
-        let cache = EPGCache()
-        populate(cache, with: makeUngroupedChannels())
-
-        cache.applyChannelGroups(
-            ChannelGroupCatalog(
-                groups: [sports, news],
-                channelIdsByGroupId: [sports.id: [1, 2], news.id: [2]]
-            )
-        )
-
-        #expect(cache.channelGroups.map(\.name) == ["Sports", "News"])
-        #expect(cache.channels(inGroup: sports.id).map(\.id) == [1, 2])
-        #expect(cache.channels(inGroup: news.id).map(\.id) == [2])
-        #expect(cache.channelMap[2]?.groupIds == [sports.id, news.id])
-    }
-
-    @Test("applyChannelGroups keeps the unfiltered channel catalogue intact")
-    func applyChannelGroupsKeepsAllChannels() {
-        let sports = ChannelGroup(name: "Sports")
-        let cache = EPGCache()
-        populate(cache, with: makeUngroupedChannels())
-
-        cache.applyChannelGroups(
-            ChannelGroupCatalog(groups: [sports], channelIdsByGroupId: [sports.id: [1]])
-        )
-
-        #expect(cache.channels.count == 3)
-        #expect(cache.visibleChannels.count == 3)
-        #expect(cache.channels(inGroup: nil).count == 3)
-    }
-
-    @Test("An empty catalogue leaves the all-channel view working")
-    func emptyCatalogueFallsBackToAllChannels() {
-        let cache = EPGCache()
-        populate(cache, with: makeUngroupedChannels())
-
-        cache.applyChannelGroups(.empty)
-
-        #expect(cache.channelGroups.isEmpty)
-        #expect(cache.channels(inGroup: nil).count == 3)
-        #expect(cache.channels.allSatisfy { $0.groupIds.isEmpty })
-    }
-
-    @Test("Re-applying groups replaces memberships removed server-side")
-    func reapplyingGroupsDropsStaleMembership() {
-        let sports = ChannelGroup(name: "Sports")
-        let news = ChannelGroup(name: "News")
-        let cache = EPGCache()
-        populate(cache, with: makeUngroupedChannels())
-
-        cache.applyChannelGroups(
-            ChannelGroupCatalog(groups: [sports, news], channelIdsByGroupId: [sports.id: [1, 2], news.id: [2]])
-        )
-        // A refresh finds channel 2 moved out of Sports and News deleted.
-        cache.applyChannelGroups(
-            ChannelGroupCatalog(groups: [sports], channelIdsByGroupId: [sports.id: [1]])
-        )
-
-        #expect(cache.channelGroups.map(\.name) == ["Sports"])
-        #expect(cache.channels(inGroup: sports.id).map(\.id) == [1])
-        #expect(cache.channels(inGroup: news.id).isEmpty)
-        #expect(cache.channelMap[2]?.groupIds.isEmpty == true)
-    }
-
-    @Test("Groups reported with no channels stay listed but match nothing")
-    func emptyGroupMatchesNoChannels() {
-        let empty = ChannelGroup(name: "Empty")
-        let cache = EPGCache()
-        populate(cache, with: makeUngroupedChannels())
-
-        cache.applyChannelGroups(
-            ChannelGroupCatalog(groups: [empty], channelIdsByGroupId: [empty.id: []])
-        )
-
-        #expect(cache.channelGroups.count == 1)
-        #expect(cache.channels(inGroup: empty.id).isEmpty)
-    }
-
-    #endif
 
     // MARK: - Program Access
 
@@ -426,8 +107,8 @@ struct EPGCacheTests {
             2: [makeProgram(id: 2, start: oldest), makeProgram(id: 3, start: now.addingTimeInterval(-86_400))]
         ]
 
-        #expect(EPGCache.earliestProgramDate(in: listings) == oldest)
-        #expect(EPGCache.earliestProgramDate(in: [:]) == nil)
+        #expect(listings.earliestStart == oldest)
+        #expect(ProgramListings().earliestStart == nil)
     }
 
     // MARK: - Merging (#157)
@@ -441,7 +122,7 @@ struct EPGCacheTests {
             2: [makeProgram(id: 20, start: now)]
         ]
 
-        let merged = EPGCache.merging(incoming, into: cached)
+        let merged = cached.adding(incoming)
 
         #expect(merged[1]?.map(\.id) == [9, 10, 12])
         #expect(merged[2]?.map(\.id) == [20])
@@ -454,7 +135,7 @@ struct EPGCacheTests {
         let cached = [1: [spanningMidnight]]
         let incoming = [1: [spanningMidnight, spanningMidnight, makeProgram(id: 11, start: now.addingTimeInterval(3600))]]
 
-        #expect(EPGCache.merging(incoming, into: cached)[1]?.map(\.id) == [10, 11])
+        #expect(cached.adding(incoming)[1]?.map(\.id) == [10, 11])
     }
 
     @Test("Merging nothing, or an empty day, leaves the cache as it was")
@@ -462,8 +143,8 @@ struct EPGCacheTests {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let cached = [1: [makeProgram(id: 10, start: now)]]
 
-        #expect(EPGCache.merging([:], into: cached)[1]?.map(\.id) == [10])
-        let merged = EPGCache.merging([1: [], 2: []], into: cached)
+        #expect(cached.adding([:])[1]?.map(\.id) == [10])
+        let merged = cached.adding([1: [], 2: []])
         #expect(merged[1]?.map(\.id) == [10])
         #expect(merged[2] == nil)
     }
@@ -481,81 +162,89 @@ struct EPGCacheTests {
         #expect(cache.epg.isEmpty)
     }
 
-    @Test("programs returns empty for unknown channel")
-    func programsForUnknownChannel() {
+    @Test("An empty cache has nothing loaded, and no programs")
+    func initialState() {
         let cache = EPGCache()
-        #expect(cache.programs(for: 999, on: Date()).isEmpty)
-    }
-
-    @Test("programs returns empty when EPG is not loaded")
-    func programsReturnsEmptyWhenNotLoaded() {
-        let cache = EPGCache()
+        #expect(!cache.isLoading && !cache.isRefreshing && !cache.hasLoaded && !cache.isFullyLoaded)
+        #expect(cache.channels.isEmpty)
+        #expect(cache.channelMap.isEmpty)
+        #expect(cache.error == nil)
         #expect(cache.programs(for: 1, on: Date()).isEmpty)
-    }
-
-    @Test("currentProgram returns nil when EPG is not loaded")
-    func currentProgramNotLoaded() {
-        let cache = EPGCache()
-        #expect(cache.currentProgram(forChannelId: 1) == nil)
         #expect(cache.currentProgram(for: Channel(id: 1, name: "A", number: 1)) == nil)
-    }
-
-    @Test("currentProgram returns nil for unknown channel id")
-    func currentProgramUnknownChannel() {
-        let cache = EPGCache()
-        #expect(cache.currentProgram(forChannelId: 999) == nil)
     }
 
     // MARK: - Search
 
-    @Test("searchProgramsCount returns 0 for empty EPG")
-    func searchProgramsCountEmpty() async {
+    private let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded())
+
+    private func makeListingsCache() -> EPGCache {
         let cache = EPGCache()
-        let count = await cache.searchProgramsCount(query: "news")
-        #expect(count == 0)
+        cache.channels = [Channel(id: 1, name: "A", number: 1), Channel(id: 2, name: "B", number: 2, isCatchup: true, catchupDays: 2)]
+        cache.merge([
+            1: [
+                .fixture(id: 1, name: "Morning News", start: now.addingTimeInterval(-7200)),
+                .fixture(id: 2, name: "Hockey", start: now.addingTimeInterval(-600)),
+                .fixture(id: 3, name: "Late News", start: now.addingTimeInterval(7200))
+            ],
+            2: [
+                .fixture(id: 4, name: "News at Noon", start: now.addingTimeInterval(-10_800), channelId: 2),
+                .fixture(id: 5, name: "World News", start: now.addingTimeInterval(3600), channelId: 2)
+            ],
+            3: [.fixture(id: 6, name: "News without a channel", start: now, channelId: 3)]
+        ])
+        return cache
     }
 
-    // MARK: - Initial State
-
-    @Test("isLoading initially false")
-    func isLoadingInitiallyFalse() {
-        let cache = EPGCache()
-        #expect(cache.isLoading == false)
+    @Test("Search finds nothing in an empty EPG")
+    func searchEmpty() async {
+        #expect(await EPGCache().searchPrograms(query: "news").isEmpty)
     }
 
-    @Test("hasLoaded initially false")
-    func hasLoadedInitiallyFalse() {
-        let cache = EPGCache()
-        #expect(cache.hasLoaded == false)
+    @Test("Search lists what is to come first, then the past, each by start")
+    func searchOrder() async {
+        let results = await makeListingsCache().searchPrograms(query: "NEWS")
+        #expect(results.map(\.program.id) == [5, 3, 4, 1])
+        #expect(results.map(\.channel.id) == [2, 1, 2, 1])
     }
 
-    @Test("isFullyLoaded initially false")
-    func isFullyLoadedInitiallyFalse() {
-        let cache = EPGCache()
-        #expect(cache.isFullyLoaded == false)
+    @Test("Topics match the programs to come, with the keyword as typed")
+    func topicMatches() async {
+        let matches = await makeListingsCache().matchingPrograms(keywords: ["News", "hockey"])
+        #expect(matches.map(\.program.id) == [2, 5, 3])
+        #expect(matches.map(\.matchedKeyword) == ["hockey", "News", "News"])
     }
 
-    @Test("channels initially empty")
-    func channelsInitiallyEmpty() {
-        let cache = EPGCache()
-        #expect(cache.channels.isEmpty)
+    @Test("currentProgram returns the program on air")
+    func currentProgramOnAir() {
+        let cache = makeListingsCache()
+        #expect(cache.currentProgram(for: cache.channels[0], at: now)?.id == 2)
+        #expect(cache.currentProgram(for: cache.channels[0], at: now.addingTimeInterval(5000)) == nil)
     }
 
-    @Test("visible channels initially empty")
-    func visibleChannelsInitiallyEmpty() {
+    @Test("A day holds the programs that overlap it")
+    func programsOfDay() {
         let cache = EPGCache()
-        #expect(cache.visibleChannels.isEmpty)
+        cache.merge([1: [
+            .fixture(id: 1, start: .at(22, day: 14)), .fixture(id: 2, start: .at(23, 30, day: 14)),
+            .fixture(id: 3, start: .at(12)), .fixture(id: 4, start: .at(0, day: 16))
+        ]])
+        #expect(cache.programs(for: 1, on: .at(8)).map(\.id) == [2, 3])
+        #expect(cache.earliestEPGDate == .at(22, day: 14))
     }
 
-    @Test("error initially nil")
-    func errorInitiallyNil() {
+    @Test("The archive goes back as far as the catch-up channels and the guide do")
+    func archiveDays() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        func day(_ offset: Int) throws -> Date { try #require(calendar.date(byAdding: .day, value: offset, to: today)) }
         let cache = EPGCache()
-        #expect(cache.error == nil)
-    }
+        #expect(cache.earliestArchiveDay == today)
 
-    @Test("channelMap initially empty")
-    func channelMapInitiallyEmpty() {
-        let cache = EPGCache()
-        #expect(cache.channelMap.isEmpty)
+        cache.channels = [Channel(id: 1, name: "A", number: 1, isCatchup: true, catchupDays: 3), Channel(id: 2, name: "B", number: 2)]
+        #expect(cache.archiveDays == 3)
+        cache.merge([1: [.fixture(id: 1, start: try day(-1).addingTimeInterval(3600))]])
+        #expect(try cache.earliestArchiveDay == day(-1))
+        cache.merge([1: [.fixture(id: 2, start: try day(-9))]])
+        #expect(try cache.earliestArchiveDay == day(-3))
     }
 }

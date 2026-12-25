@@ -15,7 +15,7 @@ import Foundation
 nonisolated enum DownloadSource: Codable, Equatable, Hashable, Sendable {
     /// A Dispatcharr catch-up (timeshift) programme. `start` is the
     /// programme's scheduled broadcast start, which is what
-    /// `POST /api/catchup/sessions/` keys off — see `CatchupSessionRequest`.
+    /// `PVRClientProtocol.startCatchupSession` keys off.
     case catchup(channelUuid: String, start: Date)
 
     /// A completed server-side recording, resolved through

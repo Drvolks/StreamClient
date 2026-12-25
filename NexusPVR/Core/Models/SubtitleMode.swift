@@ -10,4 +10,6 @@ import Foundation
 enum SubtitleMode: String, Codable, CaseIterable {
     case manual
     case auto
+
+    var label: String { rawValue.capitalized }
 }

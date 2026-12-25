@@ -49,12 +49,6 @@ enum Dependencies {
         defaultActivePlayerSession
     }
 
-    /// App-wide default concrete active player session (for direct access)
-    @MainActor
-    static var playerSession: ActivePlayerSession {
-        defaultActivePlayerSession
-    }
-
     /// App-wide owner of the live stream renewal loop. Outlives `PlayerView` so a
     /// PiP dismissal can't orphan or duplicate it (#133).
     @MainActor

@@ -15,7 +15,4 @@ nonisolated struct VODSeason: Identifiable, Hashable, Sendable {
     var id: Int { number }
 
     var title: String { number > 0 ? "Season \(number)" : "Specials" }
-
-    /// Short label for the season picker.
-    var shortTitle: String { number > 0 ? "S\(number)" : "Specials" }
 }

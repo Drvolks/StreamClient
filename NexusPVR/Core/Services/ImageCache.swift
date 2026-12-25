@@ -50,36 +50,6 @@ nonisolated final class ImageCache: @unchecked Sendable {
         guard let maxPixels else { return url.absoluteString as NSString }
         return "\(url.absoluteString)#\(Int(maxPixels))" as NSString
     }
-
-    /// Preload multiple images in the background with concurrency limit
-    func preload(urls: [URL], maxConcurrent: Int = 10) {
-        Task.detached(priority: .utility) {
-            await withTaskGroup(of: Void.self) { group in
-                var running = 0
-                for url in urls {
-                    // Skip if already cached
-                    if self.image(for: url) != nil { continue }
-
-                    if running >= maxConcurrent {
-                        await group.next()
-                        running -= 1
-                    }
-
-                    running += 1
-                    group.addTask {
-                        do {
-                            let (data, _) = try await URLSession.shared.data(from: url)
-                            if let image = PlatformImage(data: data) {
-                                self.setImage(image, for: url)
-                            }
-                        } catch {
-                            // Ignore preload failures
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 // MARK: - ImageCaching Protocol
@@ -100,7 +70,8 @@ extension ImageCache: ImageCaching {}
 import AppKit
 typealias PlatformImage = NSImage
 
-extension NSImage {
+private extension NSImage {
+    /// In pixels, for the cost above; private, so the tests see AppKit's own.
     nonisolated var size: CGSize {
         let rep = representations.first
         return CGSize(width: rep?.pixelsWide ?? 0, height: rep?.pixelsHigh ?? 0)

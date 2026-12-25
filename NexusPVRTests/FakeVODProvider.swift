@@ -77,15 +77,8 @@ final class FakeVODProvider: VODProviding {
         return streams[id] ?? []
     }
 
-    func vodMovieStreamURL(uuid: String, stream: VODStream?) throws -> URL {
-        guard let url = DispatcharrVODRequest.movieStreamURL(baseURL: "http://fake.local", uuid: uuid, stream: stream) else {
-            throw PVRClientError.invalidResponse
-        }
-        return url
-    }
-
-    func vodEpisodeStreamURL(uuid: String, stream: VODStream?) throws -> URL {
-        guard let url = DispatcharrVODRequest.episodeStreamURL(baseURL: "http://fake.local", uuid: uuid, stream: stream) else {
+    func vodStreamURL(for playable: VODPlayable, stream: VODStream?) throws -> URL {
+        guard let url = DispatcharrVODRequest.streamURL(baseURL: "http://fake.local", for: playable, stream: stream) else {
             throw PVRClientError.invalidResponse
         }
         return url

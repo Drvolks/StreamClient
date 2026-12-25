@@ -57,9 +57,6 @@ enum MidnightPalette {
     static let hoverTint = Color(light: Color(hex: "#0e7490").opacity(0.10), dark: Color(hex: "#22d3ee").opacity(0.12))
     /// Progress-bar track, hint plate.
     static let barSoft = Color(light: Color(hex: "#0b1020").opacity(0.05), dark: Color.white.opacity(0.07))
-    /// Current sidebar item.
-    static let navBg = Color(light: Color(hex: "#0b1020"), dark: Color(hex: "#f4f7ff"))
-    static let navInk = Color(light: Color(hex: "#f4f7ff"), dark: Color(hex: "#0b1020"))
     /// Toggle knob when on.
     static let chipBg = Color(light: .white, dark: Color(hex: "#7ff0ff"))
     static let chipInk = Color(light: Color(hex: "#0b5f74"), dark: Color(hex: "#04121f"))

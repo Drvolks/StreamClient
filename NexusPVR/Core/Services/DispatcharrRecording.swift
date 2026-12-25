@@ -26,47 +26,20 @@ nonisolated struct DispatcharrRecording: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-
-        if let intId = try? container.decode(Int.self, forKey: .id) {
-            id = intId
-        } else if let stringId = try? container.decode(String.self, forKey: .id),
-                  let parsed = Int(stringId) {
-            id = parsed
-        } else {
-            let raw = try container.decode(String.self, forKey: .id)
-            id = abs(raw.hashValue)
-        }
-
+        id = try container.lenientID(forKey: .id).id
         startTime = try container.decode(String.self, forKey: .startTime)
         endTime = try container.decode(String.self, forKey: .endTime)
         taskId = try container.decodeIfPresent(String.self, forKey: .taskId)
         customProperties = try container.decodeIfPresent(DispatcharrCustomProperties.self, forKey: .customProperties)
-
-        if let intCh = try? container.decode(Int.self, forKey: .channel) {
-            channel = intCh
-        } else if let stringCh = try? container.decode(String.self, forKey: .channel),
-                  let parsed = Int(stringCh) {
-            channel = parsed
-        } else {
-            channel = 0
-        }
+        channel = container.lenientInt(forKey: .channel) ?? 0
     }
 
     /// `positions` holds the resume positions — Dispatcharr has none of its
     /// own. Pass one store when converting a list, so it is loaded once.
     func toRecording(positions: RecordingPositionStore = .load()) -> Recording {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
-        let startDate = formatter.date(from: startTime) ?? ISO8601DateFormatter().date(from: startTime) ?? Date()
-        let endDate = formatter.date(from: endTime) ?? ISO8601DateFormatter().date(from: endTime) ?? Date()
-
+        let startDate = EPGDate.iso8601(startTime) ?? Date()
+        let endDate = EPGDate.iso8601(endTime) ?? Date()
         let duration = Int(endDate.timeIntervalSince(startDate))
-        let name = customProperties?.program?.title ?? "Recording"
-        let subtitle = customProperties?.program?.subTitle
-        let desc = customProperties?.program?.description
-        let epgEventId = customProperties?.program?.id
-
         let now = Date()
         let status: String
         if endDate < now {
@@ -77,30 +50,28 @@ nonisolated struct DispatcharrRecording: Decodable {
             status = "pending"
         }
 
-        let fileURL = customProperties?.fileURL?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedFile = fileURL.flatMap { $0.isEmpty ? nil : $0 }
-
+        let program = customProperties?.program
         return Recording(
             id: id,
-            name: name,
-            subtitle: subtitle,
-            desc: desc,
+            name: program?.title ?? "Recording",
+            subtitle: program?.subTitle,
+            desc: program?.description,
             startTime: Int(startDate.timeIntervalSince1970),
             duration: duration,
             channel: nil,
             channelId: channel,
             status: status,
-            file: resolvedFile,
+            file: customProperties?.fileURL?.nonBlank,
             recurring: 0,
             recurringParent: nil,
-            epgEventId: epgEventId,
+            epgEventId: program?.id,
             size: nil,
             quality: nil,
             genres: nil,
             playbackPosition: positions.resumePosition(for: id),
             season: customProperties?.season,
             episode: customProperties?.episode,
-            seriesBannerURL: customProperties?.seriesBannerURL ?? customProperties?.program?.bannerURL
+            seriesBannerURL: customProperties?.seriesBannerURL ?? program?.bannerURL
         )
     }
 }

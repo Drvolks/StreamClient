@@ -1,126 +1,45 @@
 //
 //  TopicsViewModel.swift
-//  nextpvr-apple-client
+//  PVR Client
 //
-//  View model for topics/keywords matching
+//  The programs that match the topics, and those that are going to be recorded
 //
 
-import SwiftUI
 import Combine
-
-nonisolated struct MatchingProgram: Identifiable, Sendable {
-    var id: String { "\(program.id)-\(channel.id)" }
-    let program: Program
-    let channel: Channel
-    let matchedKeyword: String
-
-    static let scheduledKeyword = "Scheduled"
-}
+import Foundation
 
 @MainActor
-final class TopicsViewModel: ObservableObject {
-    @Published var matchingPrograms: [MatchingProgram] = []
-    @Published var keywords: [String] = []
-    @Published var isLoading = false
-    @Published var error: String?
+final class TopicsViewModel: ObservableObject, ActionRunner {
+    @Published private(set) var matchingPrograms: [MatchingProgram] = []
+    /// Guide events with a recording scheduled or in progress.
+    @Published private(set) var scheduledProgramIds: Set<Int> = []
+    @Published private(set) var keywords: [String] = []
+    @Published private(set) var isLoading = false
+    @Published var actionError: String?
 
-    weak var epgCache: EPGCache?
-    var client: PVRClient?
-    nonisolated(unsafe) private var syncObserver: NSObjectProtocol?
-    private let launchArguments = ProcessInfo.processInfo.arguments
-
-    init() {
-        // Observe iCloud sync changes and reload keywords
-        syncObserver = NotificationCenter.default.addObserver(
-            forName: .preferencesDidSync,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self else { return }
-            let prefs = UserPreferences.load()
-            Task { @MainActor [weak self] in
-                self?.keywords = prefs.keywords
-            }
-        }
+    func loadKeywords() {
+        keywords = UserPreferences.load().keywords
     }
 
-    deinit {
-        if let observer = syncObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-
-    func loadData() async {
-        let prefs = UserPreferences.load()
-        keywords = prefs.keywords
-
-        guard let cache = epgCache, cache.hasLoaded else {
-            return
-        }
-
+    /// Does nothing until the guide is loaded. `includesCatchup` adds the past
+    /// programs that can still be watched.
+    func load(using client: some PVRClientProtocol, cache: EPGCache, includesCatchup: Bool = false) async {
+        loadKeywords()
+        guard cache.hasLoaded else { return }
         isLoading = true
-        error = nil
+        defer { isLoading = false }
 
-        // Load keyword matches
         var matches: [MatchingProgram] = []
         if !keywords.isEmpty {
-            matches = await cache.matchingPrograms(keywords: keywords)
+            matches = await cache.matchingPrograms(keywords: keywords, includesCatchup: includesCatchup)
         }
-
-        // Load scheduled recordings and convert to MatchingProgram
-        if let client {
-            let scheduledMatches = await loadScheduledAsTopics(cache: cache)
-            matches.append(contentsOf: scheduledMatches)
-            matches.sort { $0.program.startDate < $1.program.startDate }
-        }
-
-        if launchArguments.contains("--ui-testing-empty-topics") {
-            matches.removeAll()
-        }
-
-        matchingPrograms = matches
-        isLoading = false
-    }
-
-    private func loadScheduledAsTopics(cache: EPGCache) async -> [MatchingProgram] {
-        guard let client else { return [] }
-        do {
-            let (_, recording, scheduled) = try await client.getAllRecordings()
-            let allScheduled = recording + scheduled
-            let channelMap = cache.channelMap
-
-            return allScheduled.compactMap { rec -> MatchingProgram? in
-                guard let channelId = rec.channelId,
-                      let channel = channelMap[channelId],
-                      let startTime = rec.startTime,
-                      let duration = rec.duration else { return nil }
-
-                // Recordings carry no new / live flags: take them from the guide.
-                let guideProgram = cache.program(recordedBy: rec)
-
-                let program = Program(
-                    id: rec.epgEventId ?? rec.id,
-                    name: rec.name,
-                    subtitle: rec.subtitle,
-                    desc: rec.desc,
-                    start: startTime,
-                    end: startTime + duration,
-                    genres: rec.genres,
-                    channelId: channelId,
-                    season: rec.season,
-                    episode: rec.episode,
-                    flaggedNew: guideProgram?.flaggedNew ?? false,
-                    flaggedLive: guideProgram?.flaggedLive ?? false
-                )
-
-                return MatchingProgram(
-                    program: program,
-                    channel: channel,
-                    matchedKeyword: MatchingProgram.scheduledKeyword
-                )
+        if let (_, recording, scheduled) = try? await client.getAllRecordings() {
+            scheduledProgramIds = Set((recording + scheduled).compactMap(\.epgEventId))
+            let channels = cache.channelMap
+            matches += (recording + scheduled).compactMap {
+                MatchingProgram($0, on: $0.channelId.flatMap { channels[$0] }, guideProgram: cache.program(recordedBy: $0))
             }
-        } catch {
-            return []
         }
+        matchingPrograms = matches.sorted { $0.program.startDate < $1.program.startDate }
     }
 }

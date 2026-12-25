@@ -128,8 +128,7 @@ struct DispatcharrGridWindowTests {
         let row = try JSONDecoder().decode(DispatcharrProgram.self, from: Data(json.utf8))
         let mapped = DispatcharrEPGProgramMapper.map(
             programs: [row],
-            tvgIdToChannelIds: ["uuid-12": [12]],
-            epgDataIdToChannelIds: [:],
+            index: DispatcharrChannelIndex(channelIdsByTvgId: ["uuid-12": [12]]),
             sortByStart: true
         )
         #expect(mapped[12]?.count == 1)

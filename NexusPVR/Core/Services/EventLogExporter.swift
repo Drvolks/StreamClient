@@ -59,14 +59,11 @@ nonisolated enum EventLogExporter {
                    + "\(formatDuration(session.duration(now: now))), "
                    + "\(session.outcome.summary), "
                    + "\(session.errorCount) error(s), \(session.warningCount) warning(s)")
-        for (index, line) in session.lines.enumerated() {
-            if index == session.omissionIndex {
-                out.append("    … \(session.omittedLineCount) line(s) omitted …")
+        for item in session.items {
+            switch item {
+            case .line(let line): out.append("    " + lineText(line))
+            case .omission(let count): out.append("    … \(count) line(s) omitted …")
             }
-            out.append("    " + lineText(line))
-        }
-        if session.omissionIndex == session.lines.count {
-            out.append("    … \(session.omittedLineCount) line(s) omitted …")
         }
         out.append("=== End of playback")
         return out

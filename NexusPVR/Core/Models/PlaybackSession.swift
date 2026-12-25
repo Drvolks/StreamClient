@@ -34,13 +34,6 @@ nonisolated struct PlaybackSession: Identifiable, Sendable, Equatable {
     /// Warning lines, including ones dropped by the cap.
     private(set) var warningCount = 0
 
-    init(id: UUID, startedAt: Date, title: String, host: String? = nil) {
-        self.id = id
-        self.startedAt = startedAt
-        self.title = title
-        self.host = host
-    }
-
     var hasProblems: Bool {
         errorCount > 0 || outcome.isFailure
     }
@@ -49,6 +42,13 @@ nonisolated struct PlaybackSession: Identifiable, Sendable, Equatable {
     /// dropped; equal to `lines.count` when the marker goes after the last line.
     var omissionIndex: Int? {
         omittedLineCount > 0 ? min(Self.headLineCount, lines.count) : nil
+    }
+
+    /// The lines, with a marker where some were dropped.
+    var items: [PlaybackLogItem] {
+        var items = lines.map(PlaybackLogItem.line)
+        if let omissionIndex { items.insert(.omission(omittedLineCount), at: omissionIndex) }
+        return items
     }
 
     /// Seconds from start to end, or to `now` while still in progress.

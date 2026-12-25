@@ -133,6 +133,35 @@ struct DemoDataProviderTests {
 
     // MARK: - Schedule / cancel state machine
 
+    @Test("A series records the first airing of each episode to come, until it is cancelled")
+    func scheduleAndCancelSeries() throws {
+        let program = try #require(DemoDataProvider.listings(for: 1009).first { $0.name == "Space Truckers" })
+        DemoDataProvider.scheduleSeriesRecording(eventId: program.id)
+        let series = try #require(DemoDataProvider.recurringRecordings().first { $0.name == "Space Truckers" })
+        func episodes() -> [Recording] { DemoDataProvider.recordings().scheduled.filter { $0.recurringParent == series.id } }
+        #expect(!episodes().isEmpty)
+        #expect(Set(episodes().map(\.subtitle)).count == episodes().count)
+        #expect(episodes().allSatisfy { $0.name == "Space Truckers" && $0.channelId == 1009 })
+
+        DemoDataProvider.cancelSeriesRecording(recurringId: series.id)
+        #expect(episodes().isEmpty)
+        #expect(!DemoDataProvider.recurringRecordings().contains { $0.id == series.id })
+        DemoDataProvider.cancelRecording(recordingId: program.id + 100_000)
+    }
+
+    @Test("A scheduled program shows once, until it is cancelled")
+    func scheduleAndCancelProgram() throws {
+        let program = try #require(DemoDataProvider.listings(for: 1002).last)
+        func recordings() -> [Recording] { DemoDataProvider.recordings().scheduled.filter { $0.epgEventId == program.id } }
+        DemoDataProvider.scheduleRecording(eventId: program.id)
+        DemoDataProvider.scheduleRecording(eventId: program.id)
+        #expect(recordings().map(\.name) == [program.name])
+        #expect(recordings().first?.channel == "News 24/7")
+
+        DemoDataProvider.cancelRecording(recordingId: try #require(recordings().first).id)
+        #expect(recordings().isEmpty)
+    }
+
     @Test("scheduleRecording and cancelRecording are idempotent and side-effect free")
     func scheduleCancelDoesNotCrash() {
         // These methods only mutate in-memory sets. Running them in isolation

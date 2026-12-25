@@ -11,9 +11,9 @@ import SwiftUI
 struct MidnightChannelPlate: View {
     let channel: Channel
     let iconURL: URL?
-    var logoInsets = EdgeInsets(top: 12, leading: 22, bottom: 12, trailing: 22)
-    /// Size of the name shown when there is no logo; tvOS passes a TV size.
-    var nameSize: CGFloat = 13
+    let logoInsets: EdgeInsets
+    /// Size of the name shown when there is no logo.
+    let nameSize: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
 

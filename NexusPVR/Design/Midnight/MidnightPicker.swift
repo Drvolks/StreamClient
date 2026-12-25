@@ -15,6 +15,7 @@ struct MidnightPicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(label: String, value: Value)]
 
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isHovering = false
 
     var body: some View {
@@ -52,6 +53,7 @@ struct MidnightPicker<Value: Hashable>: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .opacity(isEnabled ? 1 : 0.45)
         .onHover { isHovering = $0 }
         .accessibilityLabel(title)
         .accessibilityValue(currentLabel)

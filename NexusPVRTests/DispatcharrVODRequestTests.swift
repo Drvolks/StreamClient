@@ -66,15 +66,15 @@ struct DispatcharrVODRequestTests {
 
     @Test("Streams go through the VOD proxy by uuid")
     func streams() {
-        #expect(DispatcharrVODRequest.movieStreamURL(baseURL: base, uuid: "abc-123")?.absoluteString
+        #expect(DispatcharrVODRequest.streamURL(baseURL: base, for: VODPlayable(uuid: "abc-123", title: "", isEpisode: false))?.absoluteString
                 == "\(base)/proxy/vod/movie/abc-123")
-        #expect(DispatcharrVODRequest.episodeStreamURL(baseURL: base, uuid: "def-456")?.absoluteString
+        #expect(DispatcharrVODRequest.streamURL(baseURL: base, for: VODPlayable(uuid: "def-456", title: "", isEpisode: true))?.absoluteString
                 == "\(base)/proxy/vod/episode/def-456")
     }
 
     @Test("A title without a uuid has no stream URL")
     func streamNeedsUUID() {
-        #expect(DispatcharrVODRequest.movieStreamURL(baseURL: base, uuid: "") == nil)
-        #expect(DispatcharrVODRequest.episodeStreamURL(baseURL: base, uuid: "") == nil)
+        #expect(DispatcharrVODRequest.streamURL(baseURL: base, for: VODPlayable(uuid: "", title: "", isEpisode: false)) == nil)
+        #expect(DispatcharrVODRequest.streamURL(baseURL: base, for: VODPlayable(uuid: "", title: "", isEpisode: true)) == nil)
     }
 }

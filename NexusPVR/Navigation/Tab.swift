@@ -21,7 +21,7 @@ enum Tab: String, Identifiable, Codable {
     #if !os(tvOS)
     case downloads = "Downloads"
     #endif
-    #if DISPATCHERPVR
+    #if DISPATCHERPVR && !os(tvOS)
     case stats = "Status"
     #endif
     case settings = "Settings"
@@ -42,7 +42,7 @@ enum Tab: String, Identifiable, Codable {
         #if !os(tvOS)
         case .downloads: return "arrow.down.circle"
         #endif
-        #if DISPATCHERPVR
+        #if DISPATCHERPVR && !os(tvOS)
         case .stats: return "chart.bar.fill"
         #endif
         case .settings: return "gear"
@@ -60,70 +60,23 @@ enum Tab: String, Identifiable, Codable {
         #endif
     }
 
-    static var allCases: [Tab] {
-        allCases(userLevel: 10)
-    }
-
-    /// `showsVOD` adds On Demand right under Recordings; it is only ever true
-    /// on Dispatcharr, when the server has movies or series to offer (#17).
-    static func allCases(userLevel: Int, hideRecordings: Bool = false, showsVOD: Bool = false) -> [Tab] {
-        var cases: [Tab] = [.guide, .channels]
-        if userLevel >= 1 && !hideRecordings { cases.append(.recordings) }
-        appendVOD(to: &cases, showsVOD: showsVOD)
-        cases.append(contentsOf: [.topics, .search])
+    /// Tabs shown in the sidebar. Search is part of the guide page, and tvOS
+    /// has no Status page (Dispatcharr). `showsVOD` adds On
+    /// Demand right under Recordings; it is only ever true on Dispatcharr,
+    /// when the server has movies or series to offer (#17).
+    static func sidebarTabs(userLevel: Int, hideRecordings: Bool = false, showsVOD: Bool = false) -> [Tab] {
+        var tabs: [Tab] = [.guide, .channels]
+        if userLevel >= 1 && !hideRecordings { tabs.append(.recordings) }
         #if DISPATCHERPVR
-        if userLevel >= 1 { cases.append(.stats) }
+        if showsVOD { tabs.append(.vod) }
         #endif
-        cases.append(.settings)
-        return cases
-    }
-
-    private static func appendVOD(to cases: inout [Tab], showsVOD: Bool) {
+        tabs.append(.topics)
+        #if !os(tvOS)
+        tabs += [.calendar, .downloads]
         #if DISPATCHERPVR
-        if showsVOD { cases.append(.vod) }
+        if userLevel >= 1 { tabs.append(.stats) }
         #endif
-    }
-
-    #if os(iOS)
-    /// Tabs shown in the iOS collapsible nav bar (search is integrated into the bar itself)
-    static func iOSTabs(userLevel: Int, hideRecordings: Bool = false, showsVOD: Bool = false) -> [Tab] {
-        var cases: [Tab] = [.guide, .channels]
-        if userLevel >= 1 && !hideRecordings { cases.append(.recordings) }
-        appendVOD(to: &cases, showsVOD: showsVOD)
-        cases.append(contentsOf: [.topics, .calendar, .downloads])
-        #if DISPATCHERPVR
-        if userLevel >= 1 { cases.append(.stats) }
         #endif
-        cases.append(.settings)
-        return cases
+        return tabs + [.settings]
     }
-    #endif
-
-    #if os(macOS)
-    /// Tabs shown in the macOS sidebar (search is integrated into the guide floating bar)
-    static func macOSTabs(userLevel: Int, hideRecordings: Bool = false, showsVOD: Bool = false) -> [Tab] {
-        var cases: [Tab] = [.guide, .channels]
-        if userLevel >= 1 && !hideRecordings { cases.append(.recordings) }
-        appendVOD(to: &cases, showsVOD: showsVOD)
-        cases.append(contentsOf: [.topics, .calendar, .downloads])
-        #if DISPATCHERPVR
-        if userLevel >= 1 { cases.append(.stats) }
-        #endif
-        cases.append(.settings)
-        return cases
-    }
-    #endif
-
-    #if os(tvOS)
-    /// Tabs shown in the tvOS sidebar. Status (Dispatcharr) is left out of
-    /// tvOS for now.
-    static func tvOSTabs(userLevel: Int, hideRecordings: Bool = false, showsVOD: Bool = false) -> [Tab] {
-        var cases: [Tab] = [.guide, .channels]
-        if userLevel >= 1 && !hideRecordings { cases.append(.recordings) }
-        appendVOD(to: &cases, showsVOD: showsVOD)
-        cases.append(.topics)
-        cases.append(.settings)
-        return cases
-    }
-    #endif
 }

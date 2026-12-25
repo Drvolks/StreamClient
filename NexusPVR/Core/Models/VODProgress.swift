@@ -8,7 +8,7 @@
 
 import Foundation
 
-nonisolated struct VODProgress: Codable, Equatable, Sendable {
+nonisolated struct VODProgress: SyncedEntry {
     /// Seconds played.
     var position: Int
     /// Seconds in total, as the player reported it.

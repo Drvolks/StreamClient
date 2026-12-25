@@ -1,170 +1,164 @@
 //
 //  TopicProgramRow.swift
-//  nextpvr-apple-client
+//  PVR Client
 //
-//  A program matching a topic, in the iOS Topics list (Midnight): title and
-//  badges, time and channel, description and any earlier-recording note,
-//  with its state and a record button on the right. Tap opens the details.
-//  What is on now gets the accent bar, as in the guide.
+//  A program that matches a topic. On tvOS, select records it (or cancels the
+//  recording); its details are in the context menu.
 //
 
-#if os(iOS)
 import SwiftUI
 
 struct TopicProgramRow: View {
     @EnvironmentObject private var client: PVRClient
     @EnvironmentObject private var appState: AppState
-
-    let program: Program
-    let channel: Channel
-    var onRecordingChanged: (() -> Void)?
-    var onShowDetails: ((Int?, Recording?) -> Void)?
-
-    @StateObject private var vm: TopicProgramRowViewModel
+    @StateObject private var viewModel: ProgramRowViewModel
+    private let onWatch: () -> Void
+    private let onRecordingChanged: () -> Void
+    private let onShowDetails: (ProgramDetail) -> Void
 
     init(
-        program: Program,
-        channel: Channel,
-        onRecordingChanged: (() -> Void)? = nil,
-        onShowDetails: ((Int?, Recording?) -> Void)? = nil
+        _ item: MatchingProgram,
+        onWatch: @escaping () -> Void,
+        onRecordingChanged: @escaping () -> Void,
+        onShowDetails: @escaping (ProgramDetail) -> Void
     ) {
-        self.program = program
-        self.channel = channel
+        _viewModel = StateObject(wrappedValue: ProgramRowViewModel(program: item.program, channel: item.channel))
+        self.onWatch = onWatch
         self.onRecordingChanged = onRecordingChanged
         self.onShowDetails = onShowDetails
-        _vm = StateObject(wrappedValue: TopicProgramRowViewModel(program: program, channel: channel))
     }
 
-    private var canRecord: Bool {
-        appState.showsRecordings && !program.hasEnded
-    }
+    private var program: Program { viewModel.program }
+    private var isSet: Bool { viewModel.isScheduled || viewModel.isRecording }
+    private var canRecord: Bool { appState.showsRecordings && !program.hasEnded }
 
     var body: some View {
+        row
+            .accessibilityIdentifier("topic-program-\(program.id)")
+            .task {
+                if appState.showsRecordings {
+                    await viewModel.checkIfScheduled(using: client)
+                }
+            }
+    }
+
+    #if os(tvOS)
+    private var row: some View {
+        Button {
+            guard !viewModel.isProcessing else { return }
+            if canRecord { toggleRecording() } else { showDetails() }
+        } label: {
+            HStack(alignment: .top, spacing: Theme.spacingLG) {
+                details
+                Spacer(minLength: Theme.spacingSM)
+                MidnightRowFacts {
+                    chip
+                    if viewModel.isProcessing {
+                        ProgressView()
+                    } else {
+                        TVFocusedHint(text: !canRecord ? "Details" : isSet ? "Cancel recording" : "Record")
+                    }
+                }
+            }
+            .midnightRow(isOnNow: program.isCurrentlyAiring)
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(TVMidnightButtonStyle())
+        .contextMenu {
+            Button("Details", systemImage: "info.circle", action: showDetails)
+        }
+    }
+    #elseif os(macOS)
+    private var row: some View {
+        HStack(alignment: .top, spacing: Theme.spacingMD) {
+            details
+            Spacer(minLength: Theme.spacingSM)
+            MidnightRowFacts { chip }
+            MidnightActionStrip {
+                MidnightActionCell(
+                    systemImage: "play.fill", help: "Watch", isEnabled: program.isCurrentlyAiring, action: onWatch
+                )
+                recordCell
+                MidnightActionCell(systemImage: "info.circle", help: "Info", action: showDetails)
+            }
+        }
+        .midnightRow(isOnNow: program.isCurrentlyAiring)
+        .onTapGesture(count: 2, perform: showDetails)
+        .accessibilityElement(children: .contain)
+    }
+    #else
+    private var row: some View {
         HStack(alignment: .top, spacing: 12) {
             details
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 8) {
-                stateChip
-                if canRecord { recordButton }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) {
-            if program.isCurrentlyAiring {
-                Rectangle().fill(MidnightPalette.accentSoft).frame(width: 4)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(MidnightPalette.lineSoft).frame(height: 1)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onShowDetails?(vm.existingRecordingId, vm.existingRecording)
-        }
-        .accessibilityIdentifier("topic-program-\(program.id)")
-        .task {
-            if appState.showsRecordings {
-                await vm.checkIfScheduled(using: client)
-            }
-        }
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(program.cleanName)
-                .font(.archivo(16, .extraBold))
-                .foregroundStyle(MidnightPalette.ink)
-                .lineLimit(2)
-
-            Text("\(GuideCellTimeLabel.text(start: program.startDate, end: program.endDate, width: GuideCellTimeLabel.fullWidth)) · \(channel.name)")
-                .midnightMeta(11)
-                .foregroundStyle(MidnightPalette.inkSoft)
-                .lineLimit(1)
-
-            if program.shouldShowLiveBadge || program.shouldShowNewBadge {
-                HStack(spacing: 5) {
-                    if program.shouldShowLiveBadge { LiveBadge() }
-                    if program.shouldShowNewBadge { NewBadge() }
+                chip
+                if canRecord {
+                    MidnightActionStrip { recordCell }
                 }
             }
-
-            if let desc = description {
-                Text(desc)
-                    .font(.archivo(13))
-                    .foregroundStyle(MidnightPalette.inkSoft)
-                    .lineLimit(2)
-            }
-
-            if let note = earlierRecordingNote {
-                Text(note)
-                    .midnightMeta(10.5)
-                    .foregroundStyle(MidnightPalette.inkFaint)
-            }
         }
+        .midnightRow(isOnNow: program.isCurrentlyAiring)
+        .onTapGesture(perform: showDetails)
     }
+    #endif
 
-    private var description: String? {
-        [program.subtitle, program.desc]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-    }
-
-    /// Says when this program was already recorded, or is set to record at
-    /// an earlier airing, so the user can skip this one.
-    private var earlierRecordingNote: String? {
-        if let existing = vm.existingRecording, let start = existing.startDate {
-            return "Already recorded · \(start.formatted(date: .abbreviated, time: .omitted)) \(GuideCellTimeLabel.time(start))"
+    private var details: some View {
+        VStack(alignment: .leading, spacing: Theme.Row.spacing) {
+            #if os(iOS)
+            Text(program.cleanName).rowText(.title, lines: 2)
+            Text(viewModel.airingText).rowText(.meta)
+            if program.shouldShowLiveBadge || program.shouldShowNewBadge {
+                HStack(spacing: 5) { badges }
+            }
+            #else
+            MidnightRowTitle(program.cleanName) { badges }
+            Text(viewModel.airingText).rowText(.meta)
+            #endif
+            if let description = viewModel.description {
+                Text(description).rowText(.description)
+            }
+            if let note = viewModel.earlierRecordingNote {
+                Text(note).rowText(.note)
+            }
         }
-        if let earlier = vm.earlierScheduled, let start = earlier.startDate {
-            return "Recording an earlier airing · \(start.formatted(date: .abbreviated, time: .omitted)) \(GuideCellTimeLabel.time(start))"
-        }
-        return nil
     }
 
     @ViewBuilder
-    private var stateChip: some View {
-        if vm.isRecording {
-            Text("Recording")
-                .badgeLabel()
-                .foregroundStyle(.white)
-                .background(Theme.recording, in: Theme.badgeShape)
-        } else if vm.isScheduled {
-            Text("Scheduled")
-                .badgeLabel()
-                .foregroundStyle(MidnightPalette.inkSoft)
-                .overlay { Theme.badgeShape.strokeBorder(MidnightPalette.line, lineWidth: 1) }
-                .accessibilityIdentifier("scheduled-indicator")
+    private var badges: some View {
+        if program.shouldShowLiveBadge { StatusBadge.live() }
+        if program.shouldShowNewBadge { StatusBadge.new() }
+    }
+
+    @ViewBuilder
+    private var chip: some View {
+        if viewModel.isRecording {
+            MidnightChip.recording
+        } else if viewModel.isScheduled {
+            ScheduledChip()
         } else if program.isCurrentlyAiring {
-            MidnightFieldChip(text: "On now", size: 9)
+            MidnightFieldChip(text: "On now", size: Theme.Row.chip)
         }
     }
 
-    /// Records, or cancels the recording: a one-cell action strip, like the
-    /// recordings rows'.
-    private var recordButton: some View {
-        let isSet = vm.isScheduled || vm.isRecording
-        return MidnightActionStrip {
-            Button {
-                vm.toggleRecording(using: client, onChanged: onRecordingChanged)
-            } label: {
-                Group {
-                    if vm.isProcessing {
-                        ProgressView()
-                    } else {
-                        Image(systemName: isSet ? "record.circle.fill" : "record.circle")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(isSet ? Theme.recording : MidnightPalette.ink)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(vm.isProcessing)
-            .accessibilityLabel(isSet ? "Cancel recording" : "Record")
-        }
+    #if !os(tvOS)
+    private var recordCell: some View {
+        MidnightActionCell(
+            systemImage: isSet ? "record.circle.fill" : "record.circle",
+            help: isSet ? "Cancel recording" : "Record",
+            isEnabled: canRecord,
+            isBusy: viewModel.isProcessing,
+            tint: isSet ? Theme.recording : nil,
+            action: toggleRecording
+        )
+    }
+    #endif
+
+    private func toggleRecording() {
+        viewModel.toggleRecording(using: client, onChanged: onRecordingChanged)
+    }
+
+    private func showDetails() {
+        onShowDetails(viewModel.detail)
     }
 }
-#endif

@@ -70,15 +70,3 @@ nonisolated struct EnvironmentSettings: Codable, Equatable, Sendable {
         case postgresTLS = "postgres_tls"
     }
 }
-
-nonisolated struct TLSState: Codable, Equatable, Sendable {
-    let enabled: Bool
-    let verify: Bool?
-    let mtls: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case enabled
-        case verify
-        case mtls
-    }
-}

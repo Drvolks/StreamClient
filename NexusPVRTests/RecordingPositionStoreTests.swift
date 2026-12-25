@@ -146,7 +146,7 @@ struct RecordingPositionStoreTests {
     @Test("Loading merges the iCloud copy and writes the result back locally")
     func loadMergesCloud() {
         let defaults = scratchDefaults()
-        store([(id: 1, position: 100, at: 10)]).saveLocally(to: defaults)
+        store([(id: 1, position: 100, at: 10)]).save(to: defaults)
         let cloud = store([(id: 1, position: 800, at: 30), (id: 2, position: 60, at: 5)])
 
         let positions = RecordingPositionStore.load(from: defaults, cloudData: cloud.encoded)
@@ -167,7 +167,7 @@ struct RecordingPositionStoreTests {
     func reconcileDetectsIncoming() {
         let defaults = scratchDefaults()
         let shared = store([(id: 1, position: 100, at: 10)])
-        shared.saveLocally(to: defaults)
+        shared.save(to: defaults)
         var cloud = shared
         cloud.set(recordingId: 2, position: 300, at: date(20))
 
@@ -180,7 +180,7 @@ struct RecordingPositionStoreTests {
     @Test("Reconcile reports when this device holds entries iCloud lacks")
     func reconcileDetectsCloudBehind() {
         let defaults = scratchDefaults()
-        store([(id: 1, position: 100, at: 10), (id: 2, position: 300, at: 20)]).saveLocally(to: defaults)
+        store([(id: 1, position: 100, at: 10), (id: 2, position: 300, at: 20)]).save(to: defaults)
         // Another device published without having seen recording 2.
         let cloud = store([(id: 1, position: 100, at: 10)])
 
@@ -194,7 +194,7 @@ struct RecordingPositionStoreTests {
     func reconcileSettles() {
         let defaults = scratchDefaults()
         let shared = store([(id: 1, position: 100, at: 10)])
-        shared.saveLocally(to: defaults)
+        shared.save(to: defaults)
         _ = RecordingPositionStore.load(from: defaults, cloudData: nil)
 
         let result = RecordingPositionStore.reconcile(defaults: defaults, cloudData: shared.encoded)

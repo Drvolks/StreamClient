@@ -7,63 +7,17 @@
 
 import Foundation
 
-nonisolated struct VODSeriesDetail: Decodable, Sendable {
+nonisolated struct VODSeriesDetail: Sendable {
     let id: Int
     let name: String
-    let description: String?
-    let year: Int?
-    let genre: String?
-    let rating: String?
-    let cover: VODLogo?
-    let backdrops: [String]
+    var description: String?
+    var year: Int?
+    var genre: String?
+    var rating: String?
+    var cover: VODLogo?
+    var backdrops: [String] = []
     /// Ordered by season number, specials (season 0) last.
-    let seasons: [VODSeason]
-
-    enum CodingKeys: String, CodingKey {
-        case id, name, description, year, genre, rating, cover, episodes
-        case backdropPath = "backdrop_path"
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(Int.self, forKey: .id)
-        name = container.vodString(forKey: .name) ?? ""
-        description = container.vodString(forKey: .description)
-        year = container.vodInt(forKey: .year).flatMap { $0 > 0 ? $0 : nil }
-        genre = container.vodString(forKey: .genre)
-        rating = container.vodString(forKey: .rating)
-        cover = try? container.decodeIfPresent(VODLogo.self, forKey: .cover)
-        if let list = try? container.decodeIfPresent([String].self, forKey: .backdropPath) {
-            backdrops = list.filter { !$0.isEmpty }
-        } else {
-            backdrops = container.vodString(forKey: .backdropPath).map { [$0] } ?? []
-        }
-        // Keyed by season number; an unfetched series sends {} or nothing.
-        let bySeason = (try? container.decodeIfPresent([String: [VODEpisode]].self, forKey: .episodes)) ?? [:]
-        seasons = Self.seasons(from: bySeason.values.flatMap { $0 })
-    }
-
-    init(
-        id: Int,
-        name: String,
-        description: String? = nil,
-        year: Int? = nil,
-        genre: String? = nil,
-        rating: String? = nil,
-        cover: VODLogo? = nil,
-        backdrops: [String] = [],
-        episodes: [VODEpisode] = []
-    ) {
-        self.id = id
-        self.name = name
-        self.description = description
-        self.year = year
-        self.genre = genre
-        self.rating = rating
-        self.cover = cover
-        self.backdrops = backdrops
-        self.seasons = Self.seasons(from: episodes)
-    }
+    var seasons: [VODSeason] = []
 
     var episodeCount: Int { seasons.reduce(0) { $0 + $1.episodes.count } }
 
@@ -86,5 +40,29 @@ nonisolated struct VODSeriesDetail: Decodable, Sendable {
                 if (lhs.number == 0) != (rhs.number == 0) { return rhs.number == 0 }
                 return lhs.number < rhs.number
             }
+    }
+}
+
+nonisolated extension VODSeriesDetail: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case id, name, description, year, genre, rating, cover, episodes
+        case backdropPath = "backdrop_path"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        // Keyed by season number; an unfetched series sends {} or nothing.
+        let bySeason = (try? container.decodeIfPresent([String: [VODEpisode]].self, forKey: .episodes)) ?? [:]
+        self.init(
+            id: try container.decode(Int.self, forKey: .id),
+            name: container.lenientString(forKey: .name) ?? "",
+            description: container.lenientString(forKey: .description),
+            year: container.positiveInt(forKey: .year),
+            genre: container.lenientString(forKey: .genre),
+            rating: container.lenientString(forKey: .rating),
+            cover: try? container.decodeIfPresent(VODLogo.self, forKey: .cover),
+            backdrops: container.lenientStrings(forKey: .backdropPath),
+            seasons: Self.seasons(from: bySeason.values.flatMap { $0 })
+        )
     }
 }

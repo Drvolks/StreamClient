@@ -8,7 +8,7 @@
 
 import Testing
 import Foundation
-import CoreGraphics
+import SwiftUI
 import MPVPixelBufferBridge
 @testable import NextPVR
 
@@ -241,12 +241,12 @@ struct ActivePlayerSessionTests {
     /// SwiftUI takes the old view apart after it has built the new one.
     @Test("Removing the previous player view leaves the next playback alone")
     func oldViewCleanup() {
-        let oldView = MPVPlayerPixelBufferView(frame: .zero, session: session, networkEventLogger: NetworkEventLog())
-        oldView.setup(recording, owner: view, errorBinding: nil)
+        let oldView = MPVPlayerPixelBufferView(session: session, networkEventLogger: NetworkEventLog())
+        oldView.setup(recording, owner: view, options: MPVPlayerOptions(), errorBinding: .constant(nil), callbacks: MPVPlayerCallbacks())
         #expect(!oldView.isReconnected)
 
-        let newView = MPVPlayerPixelBufferView(frame: .zero, session: session, networkEventLogger: NetworkEventLog())
-        newView.setup(other, owner: UUID(), errorBinding: nil)
+        let newView = MPVPlayerPixelBufferView(session: session, networkEventLogger: NetworkEventLog())
+        newView.setup(other, owner: UUID(), options: MPVPlayerOptions(), errorBinding: .constant(nil), callbacks: MPVPlayerCallbacks())
         #expect(!newView.isReconnected)
         let player = session.player
 
@@ -261,15 +261,15 @@ struct ActivePlayerSessionTests {
 
     @Test("A view opened on the running playback keeps its player and leaves the loading to it")
     func viewTakesOver() {
-        let firstView = MPVPlayerPixelBufferView(frame: .zero, session: session, networkEventLogger: NetworkEventLog())
-        firstView.setup(recording, owner: view, errorBinding: nil)
+        let firstView = MPVPlayerPixelBufferView(session: session, networkEventLogger: NetworkEventLog())
+        firstView.setup(recording, owner: view, options: MPVPlayerOptions(), errorBinding: .constant(nil), callbacks: MPVPlayerCallbacks())
         let player = session.player
         let ends = enterPictureInPicture()
         firstView.cleanup()
         #expect(session.player === player)
 
-        let secondView = MPVPlayerPixelBufferView(frame: .zero, session: session, networkEventLogger: NetworkEventLog())
-        secondView.setup(recording, owner: UUID(), errorBinding: nil)
+        let secondView = MPVPlayerPixelBufferView(session: session, networkEventLogger: NetworkEventLog())
+        secondView.setup(recording, owner: UUID(), options: MPVPlayerOptions(), errorBinding: .constant(nil), callbacks: MPVPlayerCallbacks())
         #expect(secondView.isReconnected)
         #expect(session.player === player)
 

@@ -50,10 +50,9 @@ nonisolated struct UserPreferences: Codable {
     var guideGroupIds: [Int] = []
     var guideShowProfilesInSidebar: Bool = false
     var guideProfileIds: [Int] = []
-    /// Persisted raw value of the tab the app should open to at launch.
-    /// Stored as a `String` so this model stays free of UI dependencies;
-    /// resolve via the `landingTab` computed property.
-    var landingTabRawValue: String = LandingTabOption.defaultRawValue
+    /// The tab the app opens on, as saved; read it through `landingTab`, which
+    /// copes with an option this version doesn't know.
+    var landingTabRawValue: String = LandingTabOption.guide.rawValue
     /// When true, all recording features (tabs, menus, buttons) are hidden (#110).
     var hideRecordings: Bool = false
     /// When true, the Recordings screen reads the start (and, for MPEG-TS,
@@ -61,234 +60,58 @@ nonisolated struct UserPreferences: Codable {
     /// against the server's. Off by default: with a large library it sends
     /// the server a stream of requests every time the list loads.
     var verifyRecordingDurations: Bool = false
-    /// Persisted raw value of the appearance override (#108). Stored as a
-    /// `String` for the same reason as `landingTabRawValue`: this model stays
-    /// free of UI (SwiftUI) dependencies. Resolve via the `theme` property.
-    var themeRawValue: String = AppTheme.defaultRawValue
+    /// The appearance override (#108); read it through `theme`.
+    var themeRawValue: String = AppTheme.system.rawValue
     var updatedAt: Date = .distantPast
 
-    /// The tab the app should open to at launch. The raw value is stored on
-    /// disk so this struct doesn't need to import the navigation module.
     var landingTab: LandingTabOption {
         get { LandingTabOption(rawValue: landingTabRawValue) ?? .guide }
         set { landingTabRawValue = newValue.rawValue }
     }
 
-    /// The appearance the app should use. The raw value is stored on disk so
-    /// this struct doesn't need to import SwiftUI.
     var theme: AppTheme {
         get { AppTheme(rawValue: themeRawValue) ?? .system }
         set { themeRawValue = newValue.rawValue }
     }
 
-    /// Live TV stream quality. `.original` streams the tuner's transport
-    /// stream untouched (what the app has always done); every other case asks
-    /// NextPVR to transcode via `channel.transcode.initiate`, trading server
-    /// CPU for bandwidth.
-    ///
-    /// The raw values are the resolutions Kodi's `pvr.nextpvr` addon offers,
-    /// in the same order, because those are the profile names NextPVR servers
-    /// ship with — see `instance-settings.xml` in that addon.
-    ///
-    /// Nested here for the same reason as `DeinterlaceMode` — the tvOS Top
-    /// Shelf extension shares `UserPreferences.swift` but not its sibling
-    /// Core/Models files.
-    nonisolated enum StreamQuality: String, CaseIterable, Identifiable, Codable {
-        case original = "Original"
-        case p1080 = "1080"
-        case p720 = "720"
-        case p576 = "576"
-        case p504 = "504"
-        case p480 = "480"
-        case p360 = "360"
-        case p240 = "240"
-        case p144 = "144"
-
-        var id: String { rawValue }
-    }
-
-    /// User-selectable deinterlacing mode (#142). Nested here for the same
-    /// reason as `AppTheme` — the tvOS Top Shelf extension shares
-    /// `UserPreferences.swift` but not its sibling Core/Models files.
-    nonisolated enum DeinterlaceMode: String, CaseIterable, Identifiable, Codable {
-        case off = "Off"
-        case auto = "Auto"
-        case on = "On"
-
-        var id: String { rawValue }
-
-        var label: String {
-            switch self {
-            case .off: return "Off"
-            case .auto: return "Automatic"
-            case .on: return "Always On"
-            }
-        }
-    }
-
-    /// User-selectable appearance override (#108). Nested here for the same
-    /// reason as `LandingTabOption` — the tvOS Top Shelf extension shares
-    /// `UserPreferences.swift` but not its sibling Core/Models files.
-    nonisolated enum AppTheme: String, CaseIterable, Identifiable, Codable {
-        case system = "System"
-        case light = "Light"
-        case dark = "Dark"
-
-        var id: String { rawValue }
-
-        var label: String {
-            switch self {
-            case .system: return "System"
-            case .light: return "Light"
-            case .dark: return "Dark"
-            }
-        }
-
-        /// The raw value used when no preference has been persisted.
-        static var defaultRawValue: String { AppTheme.system.rawValue }
-    }
-
-    /// User-selectable landing page option. Nested inside `UserPreferences`
-    /// (rather than defined as a separate top-level type) so the persistence
-    /// model is self-contained: the tvOS Top Shelf extension shares
-    /// `UserPreferences.swift` but does not include sibling Core/Models
-    /// files. Keeping the enum here means a single source file is enough for
-    /// the Top Shelf to keep compiling.
-    nonisolated enum LandingTabOption: String, CaseIterable, Identifiable, Codable {
-        case guide = "Guide"
-        case channels = "Channels"
-        case completedRecordings = "CompletedRecordings"
-        #if DISPATCHERPVR
-        case stats = "Stats"
-        /// The On Demand poster indexes (#192). Only offered while the
-        /// server has titles of that kind.
-        case vodMovies = "VODMovies"
-        case vodSeries = "VODSeries"
-        #endif
-
-        var id: String { rawValue }
-
-        var label: String {
-            switch self {
-            case .guide: return "Guide"
-            case .channels: return "Channels"
-            case .completedRecordings: return "Completed Recordings"
-            #if DISPATCHERPVR
-            case .stats: return "Status"
-            case .vodMovies: return "On Demand Movies"
-            case .vodSeries: return "On Demand Series"
-            #endif
-            }
-        }
-
-        /// The raw value used when no preference has been persisted.
-        static var defaultRawValue: String { LandingTabOption.guide.rawValue }
-    }
-
-    // Migration: keep old property for decoding existing data
-    private enum CodingKeys: String, CodingKey {
-        case keywords
-        case seekBackwardSeconds
-        case seekForwardSeconds
-        case seekTimeSeconds // legacy
-        case audioChannels
-        case subtitleMode
-        case subtitleSize
-        case subtitleBackground
-        case deinterlaceMode
-        case streamQuality
-        case cellularStreamQuality
-        case outputProfileId
-        case liveStreamFormat
-        case uiFontSize
-        case channelsPerRow
-        case preferredSubtitleLanguage
-        case guideShowGroupsInSidebar
-        case guideGroupIds
-        case guideShowProfilesInSidebar
-        case guideProfileIds
-        case landingTabRawValue
-        case hideRecordings
-        case verifyRecordingDurations
-        case themeRawValue
-        case updatedAt
+    /// The single seek step saved before backward and forward were separate.
+    private enum LegacyKeys: String, CodingKey {
+        case seekTimeSeconds
     }
 
     init() {}
 
+    /// A setting missing from what was saved keeps its default, so an upgrade
+    /// changes nothing until the user does.
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        keywords = try container.decodeIfPresent([String].self, forKey: .keywords) ?? []
-        seekBackwardSeconds = try container.decodeIfPresent(Int.self, forKey: .seekBackwardSeconds) ?? 10
-        // Migrate from old seekTimeSeconds if seekForwardSeconds not present
-        if let forward = try container.decodeIfPresent(Int.self, forKey: .seekForwardSeconds) {
-            seekForwardSeconds = forward
-        } else if let legacy = try container.decodeIfPresent(Int.self, forKey: .seekTimeSeconds) {
-            seekForwardSeconds = legacy
-        } else {
-            seekForwardSeconds = 30
-        }
-        audioChannels = try container.decodeIfPresent(String.self, forKey: .audioChannels) ?? "auto"
-        subtitleMode = try container.decodeIfPresent(SubtitleMode.self, forKey: .subtitleMode) ?? .manual
-        subtitleSize = try container.decodeIfPresent(SubtitleSize.self, forKey: .subtitleSize) ?? .medium
-        subtitleBackground = try container.decodeIfPresent(Bool.self, forKey: .subtitleBackground) ?? true
-        // Prefs written before #142 have no `deinterlaceMode`; they decode to
-        // .auto, which is the recommended default for broadcast streams.
-        deinterlaceMode = try container.decodeIfPresent(DeinterlaceMode.self, forKey: .deinterlaceMode) ?? .auto
-        // Prefs written before this setting existed decode to .original, so an
-        // upgrade never silently starts transcoding on someone's server.
-        streamQuality = try container.decodeIfPresent(StreamQuality.self, forKey: .streamQuality) ?? .original
-        cellularStreamQuality = try container.decodeIfPresent(StreamQuality.self, forKey: .cellularStreamQuality)
-        // Prefs written before #161 have no `outputProfileId`: Original.
-        outputProfileId = try container.decodeIfPresent(Int.self, forKey: .outputProfileId)
-        // Prefs written before #193, or by a later version with a format this
-        // one doesn't know, play MPEG-TS.
-        liveStreamFormat = (try? container.decodeIfPresent(LiveStreamFormat.self, forKey: .liveStreamFormat)) ?? .mpegts
-        // Forward- and backward-compat: a blob without `uiFontSize`
-        // (any prefs written before #107) decodes to .medium so
-        // existing users see no visual change.
-        uiFontSize = try container.decodeIfPresent(UIFontSize.self, forKey: .uiFontSize) ?? .medium
-        channelsPerRow = try container.decodeIfPresent(Int.self, forKey: .channelsPerRow)
-        preferredSubtitleLanguage = try container.decodeIfPresent(String.self, forKey: .preferredSubtitleLanguage)
-        guideShowGroupsInSidebar = try container.decodeIfPresent(Bool.self, forKey: .guideShowGroupsInSidebar) ?? false
-        guideGroupIds = try container.decodeIfPresent([Int].self, forKey: .guideGroupIds) ?? []
-        guideShowProfilesInSidebar = try container.decodeIfPresent(Bool.self, forKey: .guideShowProfilesInSidebar) ?? false
-        guideProfileIds = try container.decodeIfPresent([Int].self, forKey: .guideProfileIds) ?? []
-        landingTabRawValue = try container.decodeIfPresent(String.self, forKey: .landingTabRawValue) ?? LandingTabOption.defaultRawValue
-        hideRecordings = try container.decodeIfPresent(Bool.self, forKey: .hideRecordings) ?? false
-        // Prefs written before this setting existed don't scan: an upgrade
-        // stops the duration check until it's turned on.
-        verifyRecordingDurations = try container.decodeIfPresent(Bool.self, forKey: .verifyRecordingDurations) ?? false
-        themeRawValue = try container.decodeIfPresent(String.self, forKey: .themeRawValue) ?? AppTheme.defaultRawValue
-        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(keywords, forKey: .keywords)
-        try container.encode(seekBackwardSeconds, forKey: .seekBackwardSeconds)
-        try container.encode(seekForwardSeconds, forKey: .seekForwardSeconds)
-        try container.encode(audioChannels, forKey: .audioChannels)
-        try container.encode(subtitleMode, forKey: .subtitleMode)
-        try container.encode(subtitleSize, forKey: .subtitleSize)
-        try container.encode(subtitleBackground, forKey: .subtitleBackground)
-        try container.encode(deinterlaceMode, forKey: .deinterlaceMode)
-        try container.encode(streamQuality, forKey: .streamQuality)
-        try container.encodeIfPresent(cellularStreamQuality, forKey: .cellularStreamQuality)
-        try container.encodeIfPresent(outputProfileId, forKey: .outputProfileId)
-        try container.encode(liveStreamFormat, forKey: .liveStreamFormat)
-        try container.encode(uiFontSize, forKey: .uiFontSize)
-        try container.encodeIfPresent(channelsPerRow, forKey: .channelsPerRow)
-        try container.encodeIfPresent(preferredSubtitleLanguage, forKey: .preferredSubtitleLanguage)
-        try container.encode(guideShowGroupsInSidebar, forKey: .guideShowGroupsInSidebar)
-        try container.encode(guideGroupIds, forKey: .guideGroupIds)
-        try container.encode(guideShowProfilesInSidebar, forKey: .guideShowProfilesInSidebar)
-        try container.encode(guideProfileIds, forKey: .guideProfileIds)
-        try container.encode(landingTabRawValue, forKey: .landingTabRawValue)
-        try container.encode(hideRecordings, forKey: .hideRecordings)
-        try container.encode(verifyRecordingDurations, forKey: .verifyRecordingDurations)
-        try container.encode(themeRawValue, forKey: .themeRawValue)
-        try container.encode(updatedAt, forKey: .updatedAt)
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        try saved.update(&keywords, forKey: .keywords)
+        try saved.update(&seekBackwardSeconds, forKey: .seekBackwardSeconds)
+        seekForwardSeconds = try decoder.container(keyedBy: LegacyKeys.self)
+            .decodeIfPresent(Int.self, forKey: .seekTimeSeconds) ?? seekForwardSeconds
+        try saved.update(&seekForwardSeconds, forKey: .seekForwardSeconds)
+        try saved.update(&audioChannels, forKey: .audioChannels)
+        try saved.update(&subtitleMode, forKey: .subtitleMode)
+        try saved.update(&subtitleSize, forKey: .subtitleSize)
+        try saved.update(&subtitleBackground, forKey: .subtitleBackground)
+        try saved.update(&deinterlaceMode, forKey: .deinterlaceMode)
+        try saved.update(&streamQuality, forKey: .streamQuality)
+        try saved.update(&cellularStreamQuality, forKey: .cellularStreamQuality)
+        try saved.update(&outputProfileId, forKey: .outputProfileId)
+        // A later version may have saved a format this one doesn't know.
+        try? saved.update(&liveStreamFormat, forKey: .liveStreamFormat)
+        try saved.update(&uiFontSize, forKey: .uiFontSize)
+        try saved.update(&channelsPerRow, forKey: .channelsPerRow)
+        try saved.update(&preferredSubtitleLanguage, forKey: .preferredSubtitleLanguage)
+        try saved.update(&guideShowGroupsInSidebar, forKey: .guideShowGroupsInSidebar)
+        try saved.update(&guideGroupIds, forKey: .guideGroupIds)
+        try saved.update(&guideShowProfilesInSidebar, forKey: .guideShowProfilesInSidebar)
+        try saved.update(&guideProfileIds, forKey: .guideProfileIds)
+        try saved.update(&landingTabRawValue, forKey: .landingTabRawValue)
+        try saved.update(&hideRecordings, forKey: .hideRecordings)
+        try saved.update(&verifyRecordingDurations, forKey: .verifyRecordingDurations)
+        try saved.update(&themeRawValue, forKey: .themeRawValue)
+        try saved.update(&updatedAt, forKey: .updatedAt)
     }
 
     private static let storageKey = "UserPreferences"
@@ -300,39 +123,49 @@ nonisolated struct UserPreferences: Codable {
     static func load() -> UserPreferences {
         if let demo = demoStore { return demo }
 
-        let cloudPrefs = ubiquitousStore.data(forKey: storageKey).flatMap(decode)
-        let localPrefs = UserDefaults.standard.data(forKey: storageKey).flatMap(decode)
-
         // The keywords come from their own store, which merges per keyword:
         // the copy in this blob may be another device's older list.
-        var prefs = resolvePersistence(local: localPrefs, cloud: cloudPrefs) ?? UserPreferences()
+        let stored = stored()
+        var prefs = stored ?? UserPreferences()
         prefs.keywords = TopicKeywordStore.load().keywords
-        if localPrefs != nil || cloudPrefs != nil || !prefs.keywords.isEmpty {
-            persist(prefs)
-        }
+        if stored != nil || !prefs.keywords.isEmpty { persist(prefs) }
         return prefs
+    }
+
+    /// Changes the saved preferences and returns them.
+    @discardableResult
+    static func update(_ change: (inout UserPreferences) -> Void) -> UserPreferences {
+        var prefs = load()
+        change(&prefs)
+        prefs.save()
+        return prefs
+    }
+
+    /// The newer of this device's copy and the one in iCloud.
+    private static func stored() -> UserPreferences? {
+        func decode(_ data: Data) -> UserPreferences? { try? JSONDecoder().decode(UserPreferences.self, from: data) }
+        return resolvePersistence(
+            local: UserDefaults.standard.data(forKey: storageKey).flatMap(decode),
+            cloud: ubiquitousStore.data(forKey: storageKey).flatMap(decode)
+        )
     }
 
     /// The keywords saved in the preferences before `TopicKeywordStore`
     /// existed, for its one-time import.
-    static func storedKeywords() -> [String] {
-        let cloudPrefs = ubiquitousStore.data(forKey: storageKey).flatMap(decode)
-        let localPrefs = UserDefaults.standard.data(forKey: storageKey).flatMap(decode)
-        return resolvePersistence(local: localPrefs, cloud: cloudPrefs)?.keywords ?? []
-    }
+    static func storedKeywords() -> [String] { stored()?.keywords ?? [] }
 
     func save() {
         if Self.demoStore != nil {
             Self.demoStore = self
-            return
+        } else {
+            var prefs = self
+            prefs.updatedAt = Date()
+            // Keywords are edited through `TopicKeywordStore.edit`; this copy
+            // may be stale.
+            prefs.keywords = TopicKeywordStore.load().keywords
+            Self.persist(prefs)
         }
-        var prefs = self
-        prefs.updatedAt = Date()
-        // Keywords are edited through `TopicKeywordStore.edit`; this copy may
-        // be stale.
-        prefs.keywords = TopicKeywordStore.load().keywords
-        Self.persist(prefs)
-        NotificationCenter.default.post(name: Notification.Name("preferencesDidSync"), object: nil)
+        NotificationCenter.default.post(name: .preferencesDidSync, object: nil)
     }
 
     static func loadFromAppGroup() -> UserPreferences {
@@ -354,24 +187,9 @@ nonisolated struct UserPreferences: Codable {
         }
     }
 
-    private static func decode(_ data: Data) -> UserPreferences? {
-        try? JSONDecoder().decode(UserPreferences.self, from: data)
-    }
-
     static func resolvePersistence(local: UserPreferences?, cloud: UserPreferences?) -> UserPreferences? {
-        switch (local, cloud) {
-        case let (local?, cloud?):
-            if local.updatedAt == .distantPast && cloud.updatedAt == .distantPast {
-                return local
-            }
-            return local.updatedAt >= cloud.updatedAt ? local : cloud
-        case let (local?, nil):
-            return local
-        case let (nil, cloud?):
-            return cloud
-        case (nil, nil):
-            return nil
-        }
+        guard let local, let cloud else { return local ?? cloud }
+        return local.updatedAt >= cloud.updatedAt ? local : cloud
     }
 
     private static func persist(_ prefs: UserPreferences) {

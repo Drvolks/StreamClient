@@ -1,55 +1,45 @@
 //
 //  StreamQuality.swift
-//  nextpvr-apple-client
+//  PVR Client
 //
-//  Convenience typealias for the live TV stream quality enum. The canonical
-//  definition lives inside `UserPreferences` so the tvOS Top Shelf extension
-//  (which only shares `UserPreferences.swift` from the Core/Models folder)
-//  keeps compiling without needing this sibling file in its membership list.
+//  Live TV quality asked of a NextPVR server (Settings > Playback)
 //
 
-typealias StreamQuality = UserPreferences.StreamQuality
+import Foundation
 
-extension StreamQuality {
-    /// Whether this option asks the server to transcode. `.original` streams
-    /// the tuner's transport stream directly, which is the only path that
-    /// supports the timeshift buffer and its byte-offset seeking.
-    nonisolated var isTranscoded: Bool { self != .original }
+/// `.original` streams the tuner's transport stream untouched; every other
+/// case asks NextPVR to transcode via `channel.transcode.initiate`, trading
+/// server CPU for bandwidth.
+///
+/// The raw values are the resolutions Kodi's `pvr.nextpvr` addon offers, in the
+/// same order: they are the profile names NextPVR servers ship with.
+nonisolated enum StreamQuality: String, CaseIterable, Codable {
+    case original = "Original"
+    case p1080 = "1080"
+    case p720 = "720"
+    case p576 = "576"
+    case p504 = "504"
+    case p480 = "480"
+    case p360 = "360"
+    case p240 = "240"
+    case p144 = "144"
 
-    /// Profile name passed to `channel.transcode.initiate`. NextPVR names its
-    /// stock streaming profiles by resolution — `720p`, `480p` — and Kodi's
-    /// addon builds the same string from its resolution setting.
-    ///
-    /// Nil for `.original`, which never initiates a transcode.
-    nonisolated var profileName: String? {
-        self == .original ? nil : "\(rawValue)p"
-    }
+    /// The profile asked for: NextPVR names its stock ones `720p`, `480p`. Nil
+    /// for `.original`, which never transcodes.
+    var profileName: String? { self == .original ? nil : "\(rawValue)p" }
 
-    /// Label shown in Settings.
-    nonisolated var label: String {
-        self == .original ? "Original" : "\(rawValue)p"
-    }
+    var label: String { profileName ?? rawValue }
 
-    /// SF Symbol shown next to the option in Settings.
-    nonisolated var icon: String {
-        switch self {
-        case .original: return "tv"
-        case .p1080, .p720: return "rectangle.on.rectangle"
-        default: return "antenna.radiowaves.left.and.right"
-        }
-    }
-
-    /// Explanatory text shown under the picker in Settings.
-    nonisolated var summary: String {
+    var summary: String {
         switch self {
         case .original:
-            return "Streams the broadcast untouched at full bitrate. No load on the server, "
+            "Streams the broadcast untouched at full bitrate. No load on the server, "
                 + "and the only option that supports pausing and seeking live TV."
         case .p1080, .p720:
-            return "The server re-encodes live TV to \(rawValue)p, cutting bandwidth at the "
+            "The server re-encodes live TV to \(label), cutting bandwidth at the "
                 + "cost of CPU. Needs a server fast enough to transcode in real time."
         default:
-            return "The server re-encodes live TV to \(rawValue)p — a large bandwidth saving "
+            "The server re-encodes live TV to \(label) — a large bandwidth saving "
                 + "for constrained connections. Pause and seek are unavailable while transcoding."
         }
     }

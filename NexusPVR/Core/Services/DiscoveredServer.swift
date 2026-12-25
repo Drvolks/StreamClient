@@ -2,15 +2,15 @@
 //  DiscoveredServer.swift
 //  PVR Client
 //
-//  Discovered PVR server on local network
+//  A server found on the local network
 //
 
 import Foundation
 
 nonisolated struct DiscoveredServer: Identifiable, Equatable {
-    let id: String // IP address
+    var id: String { host }
     let host: String
-    let port: Int
-    let serverName: String
-    let requiresAuth: Bool // true if provided PIN/credentials don't work
+    var name = Brand.serverName
+    /// The credentials that were typed don't work on it.
+    var needsCredentials = false
 }

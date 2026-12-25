@@ -1,176 +1,102 @@
 //
 //  StatsViewModel.swift
-//  DispatcherPVR
+//  PVR Client
 //
-//  View model for proxy stream status monitoring
+//  State of the Status page, refreshed every five seconds
 //
 
-#if DISPATCHERPVR
-import Foundation
 import Combine
+import Foundation
 
 @MainActor
 final class StatsViewModel: ObservableObject {
-    @Published var channels: [ProxyChannelStatus] = []
-    @Published var m3uAccounts: [M3UAccount] = []
-    @Published var activeCount = 0
-    @Published var isLoading = false
-    @Published var error: String?
-    /// Selectable streams per active channel, keyed by the proxy channel UUID.
-    @Published var streamsByChannel: [String: [ChannelStream]] = [:]
-    /// Channels with a stream switch in flight, keyed by the proxy channel UUID.
-    @Published var switchingChannels: Set<String> = []
-    @Published var switchError: String?
+    @Published private(set) var channels: [ProxyChannelStatus] = []
+    @Published private(set) var accounts: [M3UAccount] = []
+    @Published private(set) var activeCount = 0
+    @Published private(set) var isLoading = false
+    @Published private(set) var error: String?
+    @Published private(set) var switchError: String?
+    /// Keyed by the proxy channel UUID.
+    @Published private var sources: [String: ChannelSources] = [:]
 
-    /// Locally selected stream ids, kept until the server reports the switch.
-    /// The proxy needs a few seconds to restart the source, so without this the
-    /// picker would snap back to the previous stream right after a selection.
-    private var pendingSelections: [String: Int] = [:]
-    private var pendingSelectionTimes: [String: Date] = [:]
-    /// How long a local selection wins over the server's reported stream before
-    /// it's dropped, so a failed switch can't pin the picker to the wrong stream.
-    private let pendingSelectionTimeout: TimeInterval = 20
-    private var streamLoads: Set<String> = []
-    private var refreshTask: Task<Void, Never>?
-
-    func startRefreshing(client: DispatcherClient, appState: AppState) {
-        stopRefreshing()
-        refreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh(client: client, appState: appState)
-                try? await Task.sleep(for: .seconds(5))
-            }
+    func keepRefreshing(client: any StreamStatusProviding, appState: AppState) async {
+        while !Task.isCancelled {
+            await refresh(client: client, appState: appState)
+            try? await Task.sleep(for: .seconds(5))
         }
     }
 
-    func stopRefreshing() {
-        refreshTask?.cancel()
-        refreshTask = nil
+    func refresh(client: any StreamStatusProviding, appState: AppState) async {
+        isLoading = channels.isEmpty && accounts.isEmpty
+        error = nil
+        do {
+            let status = try await client.getProxyStatus()
+            channels = status.channels ?? []
+            activeCount = status.activeCount
+            appState.activeStreamCount = activeCount
+            settleSources()
+        } catch {
+            self.error = error.localizedDescription
+        }
+        // The accounts are only informational: keep the last ones on an error.
+        if let all = try? await client.getM3UAccounts() {
+            accounts = all.filter(\.isInUse)
+            appState.hasM3UErrors = accounts.contains(where: \.hasFailed)
+        }
+        isLoading = false
     }
 
     func profileName(forId id: Int) -> String? {
-        for account in m3uAccounts {
-            if let match = account.profiles.first(where: { $0.id == id }) {
-                return match.name
-            }
-        }
-        return nil
+        accounts.lazy.flatMap(\.profiles).first { $0.id == id }?.name
     }
 
-    // MARK: - Stream Switching
-
-    /// Switching a stream is an admin action on the Dispatcharr REST/proxy API,
-    /// so it's hidden for read-only and output-only (Streamer) users.
-    func canSwitchStreams(client: DispatcherClient, appState: AppState) -> Bool {
-        appState.userLevel >= 10 && !client.useOutputEndpoints && !client.config.isDemoMode
+    func accountName(forId id: Int) -> String? {
+        accounts.first { $0.id == id }?.name
     }
 
-    func streams(for channel: ProxyChannelStatus) -> [ChannelStream] {
-        guard let uuid = channel.channelId else { return [] }
-        return streamsByChannel[uuid] ?? []
+    // MARK: - Stream Switching (#116)
+
+    func sources(of channel: ProxyChannelStatus) -> ChannelSources {
+        channel.channelId.flatMap { sources[$0] } ?? ChannelSources()
     }
 
-    /// The stream the channel is playing — the pending local selection while a
-    /// switch is settling, otherwise whatever the server reports.
-    func activeStreamId(for channel: ProxyChannelStatus) -> Int? {
-        guard let uuid = channel.channelId else { return channel.streamId }
-        return pendingSelections[uuid] ?? channel.streamId
-    }
-
-    func isSwitching(_ channel: ProxyChannelStatus) -> Bool {
-        guard let uuid = channel.channelId else { return false }
-        return switchingChannels.contains(uuid)
-    }
-
-    func m3uAccountName(forId id: Int) -> String? {
-        m3uAccounts.first(where: { $0.id == id })?.name
+    func activeStreamId(of channel: ProxyChannelStatus) -> Int? {
+        sources(of: channel).pick?.streamId ?? channel.streamId
     }
 
     /// Loads the streams assigned to a channel once per active channel.
-    func loadStreams(for channel: ProxyChannelStatus, client: DispatcherClient) async {
-        guard let uuid = channel.channelId, !uuid.isEmpty else { return }
-        guard !streamLoads.contains(uuid) else { return }
-        streamLoads.insert(uuid)
-
-        guard let channelId = await client.channelId(forUUID: uuid) else {
-            // Unresolvable channel (e.g. removed on the server) — allow a retry later.
-            streamLoads.remove(uuid)
-            return
-        }
-
-        do {
-            let streams = try await client.getChannelStreams(channelId: channelId)
-            streamsByChannel[uuid] = streams
-        } catch {
-            streamLoads.remove(uuid)
+    func loadStreams(for channel: ProxyChannelStatus, client: any StreamStatusProviding) async {
+        guard let uuid = channel.channelId?.nonEmpty, sources[uuid]?.streams == nil else { return }
+        sources[uuid, default: ChannelSources()].streams = []
+        if let id = await client.channelId(forUUID: uuid), let streams = try? await client.getChannelStreams(channelId: id) {
+            sources[uuid]?.streams = streams
+        } else {
+            // E.g. a channel removed on the server: allow a retry later.
+            sources[uuid]?.streams = nil
         }
     }
 
-    func switchStream(channel: ProxyChannelStatus, to stream: ChannelStream, client: DispatcherClient, appState: AppState) async {
-        guard let uuid = channel.channelId, !uuid.isEmpty else { return }
-        guard !switchingChannels.contains(uuid) else { return }
-
+    func switchStream(
+        channel: ProxyChannelStatus, to stream: ChannelStream, client: any StreamStatusProviding, appState: AppState
+    ) async {
+        guard let uuid = channel.channelId?.nonEmpty, !sources(of: channel).isSwitching else { return }
         switchError = nil
-        switchingChannels.insert(uuid)
-        defer { switchingChannels.remove(uuid) }
-
+        sources[uuid, default: ChannelSources()].isSwitching = true
+        defer { sources[uuid]?.isSwitching = false }
         do {
             try await client.switchStream(channelUUID: uuid, streamId: stream.id)
-            pendingSelections[uuid] = stream.id
-            pendingSelectionTimes[uuid] = Date()
+            sources[uuid]?.pick(stream.id)
             await refresh(client: client, appState: appState)
         } catch {
             switchError = "Could not switch to \(stream.displayName): \(error.localizedDescription)"
         }
     }
 
-    /// Drops per-channel caches for channels that stopped streaming, and clears
-    /// pending selections once the server confirms (or overrides) them.
-    private func reconcileStreamState() {
-        // Channels mid-switch briefly drop out of the proxy status while the
-        // source restarts, so keep their state until the switch settles.
-        let activeUUIDs = Set(channels.compactMap(\.channelId)).union(switchingChannels)
-        streamsByChannel = streamsByChannel.filter { activeUUIDs.contains($0.key) }
-        streamLoads = streamLoads.intersection(activeUUIDs)
-
-        let now = Date()
-        for channel in channels {
-            guard let uuid = channel.channelId, let pending = pendingSelections[uuid] else { continue }
-            let expired = now.timeIntervalSince(pendingSelectionTimes[uuid] ?? now) > pendingSelectionTimeout
-            if channel.streamId == pending || expired {
-                pendingSelections[uuid] = nil
-                pendingSelectionTimes[uuid] = nil
-            }
-        }
-        pendingSelections = pendingSelections.filter { activeUUIDs.contains($0.key) }
-        pendingSelectionTimes = pendingSelectionTimes.filter { pendingSelections[$0.key] != nil }
-    }
-
-    func refresh(client: DispatcherClient, appState: AppState) async {
-        if channels.isEmpty && m3uAccounts.isEmpty {
-            isLoading = true
-        }
-        error = nil
-
-        do {
-            let status = try await client.getProxyStatus()
-            channels = status.channels ?? []
-            activeCount = status.count ?? channels.count
-            appState.activeStreamCount = activeCount
-            reconcileStreamState()
-        } catch {
-            self.error = error.localizedDescription
-        }
-
-        do {
-            let accounts = try await client.getM3UAccounts()
-            m3uAccounts = accounts.filter { $0.isActive && !$0.locked }
-            appState.hasM3UErrors = m3uAccounts.contains { $0.status != "success" }
-        } catch {
-            // Non-critical — M3U status is informational only
-        }
-
-        isLoading = false
+    /// Forgets the channels that stopped streaming. One being switched briefly
+    /// drops out of the status while its source restarts, so it is kept.
+    private func settleSources() {
+        let active = Dictionary(channels.compactMap { channel in channel.channelId.map { ($0, channel) } }, uniquingKeysWith: { $1 })
+        sources = sources.filter { active[$0.key] != nil || $0.value.isSwitching }
+        for (uuid, channel) in active { sources[uuid]?.settle(serverStreamId: channel.streamId) }
     }
 }
-#endif

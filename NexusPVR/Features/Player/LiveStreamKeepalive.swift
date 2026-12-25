@@ -102,18 +102,3 @@ final class LiveStreamKeepalive {
         onInfo?(info, latestInfoAt)
     }
 }
-
-/// Whether the app should opportunistically re-authenticate when it returns to
-/// the foreground.
-///
-/// Re-authenticating rotates the NextPVR SID, and the SID that opened `/live` is
-/// the one that owns the server-side handle — renewals sent under a fresh SID
-/// don't reach it, so NextPVR expires the stream and deletes the timeshift buffer
-/// 15 seconds later. Native PiP makes this routine: the app is backgrounded while
-/// playback continues, and the stream dies shortly after the user comes back
-/// (#133).
-enum ForegroundAuthPolicy {
-    static func shouldReauthenticate(isConfigured: Bool, hasActiveLiveStream: Bool) -> Bool {
-        isConfigured && !hasActiveLiveStream
-    }
-}

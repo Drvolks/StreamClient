@@ -5,7 +5,7 @@
 //  Pure-logic tests for RecordingsViewModel filtering/grouping computed
 //  properties. We inject a NextPVRClient with a demo ServerConfig (which
 //  never hits the network) and populate the @Published arrays directly to
-//  exercise filteredRecordings, seriesGroups, and recordingsSeriesSummaries.
+//  exercise filteredRecordings and recordingsSeriesSummaries.
 //
 
 import Testing
@@ -108,61 +108,6 @@ struct RecordingsViewModelFilterTests {
         ]
         let ids = vm.filteredRecordings.map(\.id)
         #expect(ids == [2, 1])
-    }
-
-    @Test("standaloneRecordings mirrors filteredRecordings")
-    func standaloneMirrorsFiltered() {
-        let vm = makeVM()
-        vm.filter = .completed
-        vm.completedRecordings = [
-            rec(id: 1, name: "X", startTime: 500),
-            rec(id: 2, name: "Y", startTime: 1000)
-        ]
-        #expect(vm.standaloneRecordings.map(\.id) == vm.filteredRecordings.map(\.id))
-    }
-
-    // MARK: - seriesGroups
-
-    @Test("seriesGroups groups by series name and excludes non-series recordings")
-    func seriesGroupsPartition() {
-        let vm = makeVM()
-        vm.filter = .completed
-        vm.completedRecordings = [
-            rec(id: 1, name: "Standalone Movie", startTime: 1000),
-            rec(id: 2, name: "My Show", startTime: 2000, season: 1, episode: 1),
-            rec(id: 3, name: "My Show", startTime: 3000, season: 1, episode: 2),
-            rec(id: 4, name: "Other Show", startTime: 4000, season: 2, episode: 5)
-        ]
-        let groups = vm.seriesGroups
-        // Two groups (Movie has no series info)
-        #expect(groups.count == 2)
-        // Alphabetical by series name
-        #expect(groups.map(\.seriesName) == ["My Show", "Other Show"])
-        // "My Show" group sorted newest-first by start date
-        #expect(groups[0].recordings.map(\.id) == [3, 2])
-    }
-
-    @Test("seriesGroups tie-breaker falls back to season/episode when start dates match")
-    func seriesGroupsTieBreaker() {
-        let vm = makeVM()
-        vm.filter = .completed
-        // Two episodes with the same startTime — sort should fall through
-        // to season/episode comparison (higher season/episode first).
-        vm.completedRecordings = [
-            rec(id: 1, name: "Show", startTime: 1000, season: 1, episode: 1),
-            rec(id: 2, name: "Show", startTime: 1000, season: 1, episode: 3),
-            rec(id: 3, name: "Show", startTime: 1000, season: 2, episode: 1)
-        ]
-        let groups = vm.seriesGroups
-        #expect(groups.count == 1)
-        #expect(groups[0].recordings.map(\.id) == [3, 2, 1])
-    }
-
-    @Test("seriesGroups is empty when filter has no matching recordings")
-    func seriesGroupsEmpty() {
-        let vm = makeVM()
-        vm.filter = .completed
-        #expect(vm.seriesGroups.isEmpty)
     }
 
     // MARK: - recordingsSeriesSummaries

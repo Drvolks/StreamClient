@@ -43,6 +43,12 @@ nonisolated enum LiveStreamFormat: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Server default also names what it currently resolves to, once known.
+    func label(serverFormat: LiveStreamFormat?) -> String {
+        guard self == .serverDefault, let serverFormat else { return label }
+        return "\(label) (\(serverFormat.label))"
+    }
+
     var summary: String {
         switch self {
         case .mpegts:

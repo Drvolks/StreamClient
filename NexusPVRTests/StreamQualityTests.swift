@@ -15,7 +15,6 @@ struct StreamQualityTests {
 
     @Test("Original never transcodes")
     func originalIsDirect() {
-        #expect(StreamQuality.original.isTranscoded == false)
         #expect(StreamQuality.original.profileName == nil)
     }
 
@@ -27,7 +26,6 @@ struct StreamQualityTests {
         #expect(StreamQuality.p144.profileName == "144p")
 
         for quality in StreamQuality.allCases where quality != .original {
-            #expect(quality.isTranscoded)
             #expect(quality.profileName == "\(quality.rawValue)p")
         }
     }
@@ -44,7 +42,6 @@ struct StreamQualityTests {
         for quality in StreamQuality.allCases {
             #expect(!quality.label.isEmpty)
             #expect(!quality.summary.isEmpty)
-            #expect(!quality.icon.isEmpty)
         }
         #expect(StreamQuality.original.label == "Original")
         #expect(StreamQuality.p720.label == "720p")

@@ -11,4 +11,5 @@ nonisolated struct SessionInitiateResponse: Codable {
     let sid: String?
     let salt: String?
     let stat: String?
+    var serverName: String?
 }

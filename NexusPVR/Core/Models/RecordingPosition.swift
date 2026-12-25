@@ -7,7 +7,7 @@
 
 import Foundation
 
-nonisolated struct RecordingPosition: Codable, Equatable, Sendable {
+nonisolated struct RecordingPosition: SyncedEntry {
     /// Seconds into the recording. 0 means "watch from the beginning" — it is
     /// kept as an entry rather than removed, so it wins over an older position
     /// on another device.

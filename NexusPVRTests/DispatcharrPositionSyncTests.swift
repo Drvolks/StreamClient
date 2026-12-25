@@ -32,17 +32,6 @@ struct DispatcharrPositionSyncTests {
             .flatMap { DispatcharrAppData.decode(RecordingPositionStore.self, from: $0) }
     }
 
-    /// Polls until `condition` holds or `timeout` passes. A fixed sleep is not enough
-    /// on a loaded test machine (the whole suite runs in parallel).
-    // Generous: with the whole target running in parallel, the main actor can be
-    // busy for longer than a few seconds. Success returns right away.
-    private func waitUntil(timeout: Duration = .seconds(60), _ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
     // MARK: - Detecting the endpoint
 
     @Test("An older server's web page means no server sync, and nothing is written")
@@ -277,7 +266,10 @@ struct DispatcharrPositionSyncTests {
         sync.scheduleSync()
         local.recordings.set(recordingId: 1, position: 650, at: date(1))
         sync.scheduleSync()
-        try await Task.sleep(for: .milliseconds(200))
+        // The main actor may be busy with other suites: wait for the sync
+        // itself, then long enough for a second one to show up.
+        for _ in 0..<100 where server.puts == putsBefore { try await Task.sleep(for: .milliseconds(20)) }
+        try await Task.sleep(for: .milliseconds(100))
 
         #expect(server.puts == putsBefore + 1)
         #expect(serverRecordings(server)?[1]?.position == 650)

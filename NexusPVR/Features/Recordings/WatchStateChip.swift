@@ -1,51 +1,29 @@
 //
 //  WatchStateChip.swift
-//  nextpvr-apple-client
+//  PVR Client
 //
-//  One chip family, three weights: Resume is filled, New is outlined in the
-//  accent, Watched is outlined in a quiet rule. macOS and tvOS (Midnight).
+//  New, Resume or Watched
 //
 
 import SwiftUI
 
 struct WatchStateChip: View {
     let state: RecordingWatchState
-    var size: CGFloat = 9
 
     @Environment(\.colorScheme) private var colorScheme
-    #if os(tvOS)
-    /// Inside a focused (inverted) tvOS row, the outlined chips take the
-    /// row's dark ink; the accent would be too faint on the light plate.
-    @Environment(\.isFocused) private var isFocused
-    #else
-    private let isFocused = false
-    #endif
+    @Environment(\.rowInk) private var ink
 
     var body: some View {
-        Text(state.label)
-            .midnightBadge(size)
-            .foregroundStyle(ink)
-            .padding(.horizontal, size * 0.8)
-            .padding(.vertical, size / 3)
-            .background {
-                if case .resume = state {
-                    Theme.badgeShape.fill(MidnightGradients.field(colorScheme))
-                }
-            }
-            .overlay {
-                switch state {
-                case .new: Theme.badgeShape.strokeBorder(isFocused ? MidnightPalette.selectedInk : MidnightPalette.accent, lineWidth: 1)
-                case .watched: Theme.badgeShape.strokeBorder(isFocused ? MidnightPalette.selectedSub : MidnightPalette.line, lineWidth: 1)
-                case .resume: EmptyView()
-                }
-            }
-    }
-
-    private var ink: Color {
         switch state {
-        case .resume: MidnightPalette.fieldInk
-        case .new: isFocused ? MidnightPalette.selectedInk : MidnightPalette.accentSoft
-        case .watched: isFocused ? MidnightPalette.selectedSub : MidnightPalette.inkSoft
+        case .new:
+            MidnightChip(text: state.label, ink: ink.accent, line: ink.accentLine)
+        case .watched:
+            MidnightChip(text: state.label, ink: ink.secondary, line: ink.line)
+        case .resume:
+            MidnightChip(
+                text: state.label, ink: MidnightPalette.fieldInk,
+                fill: AnyShapeStyle(MidnightGradients.field(colorScheme))
+            )
         }
     }
 }

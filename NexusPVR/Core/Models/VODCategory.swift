@@ -7,7 +7,7 @@
 
 import Foundation
 
-nonisolated struct VODCategory: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct VODCategory: Identifiable, Hashable, Sendable {
     let id: Int
     let name: String
     /// "movie" or "series".
@@ -17,8 +17,13 @@ nonisolated struct VODCategory: Decodable, Identifiable, Hashable, Sendable {
     /// category, filtered out or not, so the app has to hide the disabled ones
     /// itself, as Dispatcharr's web UI does. A server that doesn't send
     /// `m3u_accounts` counts as enabled.
-    let isEnabled: Bool
+    var isEnabled = true
 
+    /// Value of the list endpoints' `category` filter.
+    var filterValue: String { "\(name)|\(categoryType)" }
+}
+
+nonisolated extension VODCategory: Decodable {
     enum CodingKeys: String, CodingKey {
         case id, name
         case categoryType = "category_type"
@@ -29,25 +34,14 @@ nonisolated struct VODCategory: Decodable, Identifiable, Hashable, Sendable {
         let enabled: Bool?
     }
 
-    init(id: Int, name: String, categoryType: String, isEnabled: Bool = true) {
-        self.id = id
-        self.name = name
-        self.categoryType = categoryType
-        self.isEnabled = isEnabled
-    }
-
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(Int.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
-        categoryType = try container.decode(String.self, forKey: .categoryType)
-        if let accounts = try container.decodeIfPresent([AccountRelation].self, forKey: .m3uAccounts) {
-            isEnabled = accounts.contains { $0.enabled == true }
-        } else {
-            isEnabled = true
-        }
+        let accounts = try container.decodeIfPresent([AccountRelation].self, forKey: .m3uAccounts)
+        self.init(
+            id: try container.decode(Int.self, forKey: .id),
+            name: try container.decode(String.self, forKey: .name),
+            categoryType: try container.decode(String.self, forKey: .categoryType),
+            isEnabled: accounts?.contains { $0.enabled == true } ?? true
+        )
     }
-
-    /// Value of the list endpoints' `category` filter.
-    var filterValue: String { "\(name)|\(categoryType)" }
 }

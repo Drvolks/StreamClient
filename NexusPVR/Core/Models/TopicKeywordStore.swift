@@ -18,21 +18,17 @@ import Foundation
 
 nonisolated struct TopicKeywordStore: ServerSyncedStore {
     /// Keyed by `key(for:)`: one entry per keyword, whatever its case.
-    private(set) var entries: [String: TopicKeyword] = [:]
+    var entries: [String: TopicKeyword] = [:]
 
     static let storageKey = "TopicKeywords"
     /// Set once the keywords from before this store were imported.
-    static let legacyImportedKey = "TopicKeywordsLegacyImported"
+    static let legacyImportedKey: String? = "TopicKeywordsLegacyImported"
     /// Timestamp of imported keywords: they must lose to any later edit,
     /// including a removal on a device that imported them earlier.
     static let legacyDate = Date(timeIntervalSince1970: 0)
-    /// Removed keywords are dropped first past this.
-    static let maxEntries = 500
     /// Posted when the keywords were edited on this device (not merged in
     /// from elsewhere), so the server copy gets the change.
     static let didSaveNotification = Notification.Name("topicKeywordsSaved")
-
-    private static var ubiquitousStore: NSUbiquitousKeyValueStore { NSUbiquitousKeyValueStore.default }
 
     static func key(for keyword: String) -> String {
         keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -45,8 +41,6 @@ nonisolated struct TopicKeywordStore: ServerSyncedStore {
             .sorted { $0.value.order != $1.value.order ? $0.value.order < $1.value.order : $0.key < $1.key }
             .map(\.value.name)
     }
-
-    var entryCount: Int { entries.count }
 
     // MARK: - Editing
 
@@ -92,15 +86,10 @@ nonisolated struct TopicKeywordStore: ServerSyncedStore {
         setKeywords(list, at: date)
     }
 
-    // MARK: - Merging
+    // MARK: - Legacy keywords
 
-    /// Takes the newer entry per keyword from `other`.
-    mutating func merge(_ other: TopicKeywordStore) {
-        for (key, theirs) in other.entries {
-            if let ours = entries[key], !theirs.supersedes(ours) { continue }
-            entries[key] = theirs
-        }
-        prune()
+    mutating func importLegacy(from defaults: UserDefaults) {
+        importLegacy(UserPreferences.storedKeywords())
     }
 
     /// Adds keywords saved before this store existed, for keywords it doesn't
@@ -115,69 +104,6 @@ nonisolated struct TopicKeywordStore: ServerSyncedStore {
             )
         }
         prune()
-    }
-
-    private mutating func prune() {
-        keepNewest(Self.maxEntries)
-    }
-
-    /// Drops removed keywords first, oldest first, then the oldest keywords.
-    mutating func keepNewest(_ count: Int) {
-        guard entries.count > count else { return }
-        // Keys break timestamp ties so every device drops the same entries.
-        let dropFirst = entries.sorted {
-            if $0.value.isRemoved != $1.value.isRemoved { return $0.value.isRemoved }
-            if $0.value.updatedAt != $1.value.updatedAt { return $0.value.updatedAt < $1.value.updatedAt }
-            return $0.key < $1.key
-        }
-        for (key, _) in dropFirst.prefix(entries.count - max(count, 0)) {
-            entries.removeValue(forKey: key)
-        }
-    }
-
-    // MARK: - Persistence
-
-    var encoded: Data? { try? JSONEncoder().encode(self) }
-
-    static func decode(_ data: Data?) -> TopicKeywordStore? {
-        data.flatMap { try? JSONDecoder().decode(TopicKeywordStore.self, from: $0) }
-    }
-
-    /// Local copy merged with the iCloud copy, written back locally. The
-    /// first call also imports the keywords from the preferences.
-    static func load(from defaults: UserDefaults = .standard,
-                     cloudData: Data? = ubiquitousStore.data(forKey: storageKey),
-                     legacyKeywords: () -> [String] = { UserPreferences.storedKeywords() }) -> TopicKeywordStore {
-        let local = decode(defaults.data(forKey: storageKey))
-        var store = local ?? TopicKeywordStore()
-        if !defaults.bool(forKey: legacyImportedKey) {
-            store.importLegacy(legacyKeywords())
-            defaults.set(true, forKey: legacyImportedKey)
-        }
-        if let cloud = decode(cloudData) {
-            store.merge(cloud)
-        }
-        if store != local {
-            store.saveLocally(to: defaults)
-        }
-        return store
-    }
-
-    func saveLocally(to defaults: UserDefaults = .standard) {
-        guard let encoded else { return }
-        defaults.set(encoded, forKey: Self.storageKey)
-    }
-
-    /// Saves locally and publishes to iCloud. `announcing` tells the server
-    /// sync the keywords were edited here; it is false for keywords that came
-    /// from the server in the first place.
-    func save(announcing: Bool = true) {
-        guard let encoded else { return }
-        UserDefaults.standard.set(encoded, forKey: Self.storageKey)
-        Self.ubiquitousStore.set(encoded, forKey: Self.storageKey)
-        if announcing {
-            NotificationCenter.default.post(name: Self.didSaveNotification, object: nil)
-        }
     }
 
     /// Applies one edit from the user and returns the new topic list. In demo
@@ -201,47 +127,5 @@ nonisolated struct TopicKeywordStore: ServerSyncedStore {
             _ = UserPreferences.load()
         }
         return store.keywords
-    }
-
-    // MARK: - Sync
-
-    /// Merges the iCloud copy into the local one. `localChanged` tells the
-    /// caller another device's keywords arrived; `cloudIsBehind` that this
-    /// device holds entries iCloud lacks.
-    static func reconcile(defaults: UserDefaults = .standard,
-                          cloudData: Data?,
-                          legacyKeywords: () -> [String] = { UserPreferences.storedKeywords() })
-        -> (store: TopicKeywordStore, localChanged: Bool, cloudIsBehind: Bool) {
-        let before = decode(defaults.data(forKey: storageKey)) ?? TopicKeywordStore()
-        let store = load(from: defaults, cloudData: cloudData, legacyKeywords: legacyKeywords)
-        let cloud = decode(cloudData) ?? TopicKeywordStore()
-        return (store, store != before, store != cloud)
-    }
-
-    /// Call once at launch. Brings the two copies in line, then keeps doing
-    /// so whenever another device publishes, calling `onChange` when that
-    /// changed the keywords here.
-    static func startObservingSync(onChange: @escaping @Sendable () -> Void) {
-        syncWithCloud()
-        NotificationCenter.default.addObserver(
-            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-            object: ubiquitousStore,
-            queue: .main
-        ) { notification in
-            let changedKeys = notification.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String]
-            guard changedKeys?.contains(storageKey) ?? true else { return }
-            if syncWithCloud() {
-                onChange()
-            }
-        }
-    }
-
-    @discardableResult
-    private static func syncWithCloud() -> Bool {
-        let result = reconcile(cloudData: ubiquitousStore.data(forKey: storageKey))
-        if result.cloudIsBehind, let encoded = result.store.encoded {
-            ubiquitousStore.set(encoded, forKey: storageKey)
-        }
-        return result.localChanged
     }
 }

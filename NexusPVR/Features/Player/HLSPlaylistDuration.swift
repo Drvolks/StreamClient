@@ -25,4 +25,16 @@ nonisolated enum HLSPlaylistDuration {
         }
         return total
     }
+
+    static func isPlaylist(_ data: Data) -> Bool {
+        data.starts(with: Data("#EXTM3U".utf8))
+    }
+
+    /// Length of a finished recording (its playlist has `#EXT-X-ENDLIST`),
+    /// or nil when it is still growing, unreadable or empty.
+    static func finishedSeconds(in data: Data) -> Int? {
+        guard let text = String(data: data, encoding: .utf8), text.contains("#EXT-X-ENDLIST") else { return nil }
+        let seconds = totalSeconds(in: text)
+        return seconds > 0 ? Int(seconds.rounded()) : nil
+    }
 }

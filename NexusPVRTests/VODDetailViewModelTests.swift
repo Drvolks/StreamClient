@@ -33,7 +33,7 @@ struct VODDetailViewModelTests {
                 )
             }
         }
-        provider.seriesDetails[7] = VODSeriesDetail(id: 7, name: "Show", episodes: episodes)
+        provider.seriesDetails[7] = VODSeriesDetail(id: 7, name: "Show", seasons: VODSeriesDetail.seasons(from: episodes))
         return provider
     }
 
@@ -162,6 +162,42 @@ struct VODDetailViewModelTests {
         let model = await makeSeriesModel()
         model.markWatched(uuid: "s2e3", durationSecs: nil)
         #expect(model.watchState(for: "s2e3") == .watched)
+    }
+
+    // MARK: - What the page says
+
+    @Test("A movie's page offers to resume it and says what is left")
+    func movieDisplay() async {
+        let provider = FakeVODProvider()
+        provider.movieDetails[3] = VODMovieDetail(id: 3, uuid: "m3", name: "Heat", year: 1995, director: "Mann", durationSecs: 10_200)
+        let model = VODDetailViewModel(
+            item: VODItem(itemId: 3, uuid: "m3", name: "Heat", kind: .movies, rating: "8.3", genre: "Crime"),
+            provider: provider,
+            seededProgress: ["m3": VODProgress(position: 3000, duration: 10_200, updatedAt: Date())],
+            defaults: scratchDefaults()
+        )
+        #expect(model.credits.isEmpty)
+        await model.load()
+        #expect(model.facts.map(\.label) == ["Year", "Runtime", "Rating"])
+        #expect(model.facts.map(\.value) == ["1995", "2h 50m", "8.3"])
+        #expect(model.tagline == "Crime")
+        #expect(model.credits.map(\.label) == ["Director"])
+        #expect(model.primaryPlayable == .movie(uuid: "m3", name: "Heat"))
+        #expect(model.primaryTitle == "Resume")
+        #expect(model.remainingText(for: "m3") == "120 min left")
+        #expect(model.remainingText(for: "other") == nil)
+        #expect(model.streamOptions.map(\.label) == ["Automatic"])
+    }
+
+    @Test("A series' page names the episode to play next")
+    func seriesDisplay() async {
+        let model = await makeSeriesModel(seeded: ["s1e1": watched()])
+        #expect(model.facts.map(\.label) == ["Seasons", "Episodes"])
+        #expect(model.facts.map(\.value) == ["2", "6"])
+        #expect(model.primaryPlayable?.uuid == "s1e2")
+        #expect(model.primaryTitle == "Play S01E02")
+        #expect(model.summary(of: model.seasons[0]) == "3 episodes · 1 watched")
+        #expect(model.summary(of: model.seasons[1]) == "3 episodes")
     }
 
     @Test("Positions the player saved are picked up on reload")

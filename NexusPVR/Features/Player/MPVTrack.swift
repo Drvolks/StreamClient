@@ -65,18 +65,20 @@ nonisolated struct MPVTrack: Identifiable, Equatable {
         return (sameLang ?? regular.first)?.id
     }
 
+    static func channelLabel(_ count: Int) -> String {
+        switch count {
+        case 1: "Mono"
+        case 2: "Stereo"
+        case 6: "5.1"
+        case 8: "7.1"
+        default: "\(count)ch"
+        }
+    }
+
     var audioDetail: String {
         var parts: [String] = []
         if let codec = codec { parts.append(codec.uppercased()) }
-        if let ch = channels, let n = Int(ch) {
-            switch n {
-            case 1: parts.append("Mono")
-            case 2: parts.append("Stereo")
-            case 6: parts.append("5.1")
-            case 8: parts.append("7.1")
-            default: parts.append("\(n)ch")
-            }
-        }
+        if let count = channels.flatMap(Int.init) { parts.append(Self.channelLabel(count)) }
         if let br = bitrate, br > 0 {
             parts.append("\(br / 1000) kbps")
         }

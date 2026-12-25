@@ -132,11 +132,11 @@ struct TopicKeywordStoreTests {
     @Test("Keywords from the preferences are imported once, dated 1970")
     func legacyImport() {
         let defaults = scratchDefaults()
-        let first = TopicKeywordStore.load(from: defaults, cloudData: nil, legacyKeywords: { ["Hockey", "News"] })
+        let first = TopicKeywordStore.load(from: defaults, cloudData: nil, importingLegacy: { $0.importLegacy(["Hockey", "News"]) })
         #expect(first.keywords == ["Hockey", "News"])
         #expect(first.entries["hockey"]?.updatedAt == TopicKeywordStore.legacyDate)
 
-        let second = TopicKeywordStore.load(from: defaults, cloudData: nil, legacyKeywords: { ["Ignored"] })
+        let second = TopicKeywordStore.load(from: defaults, cloudData: nil, importingLegacy: { $0.importLegacy(["Ignored"]) })
         #expect(second.keywords == ["Hockey", "News"])
     }
 
@@ -147,7 +147,7 @@ struct TopicKeywordStoreTests {
         cloud.remove("News", at: date(10))
 
         let store = TopicKeywordStore.load(
-            from: scratchDefaults(), cloudData: cloud.encoded, legacyKeywords: { ["Hockey", "News"] }
+            from: scratchDefaults(), cloudData: cloud.encoded, importingLegacy: { $0.importLegacy(["Hockey", "News"]) }
         )
 
         #expect(store.keywords == ["Hockey"])
@@ -156,12 +156,12 @@ struct TopicKeywordStoreTests {
     @Test("Reconciling reports what changed on each side")
     func reconcile() {
         let defaults = scratchDefaults()
-        store(["Hockey"]).saveLocally(to: defaults)
-        defaults.set(true, forKey: TopicKeywordStore.legacyImportedKey)
+        store(["Hockey"]).save(to: defaults)
+        defaults.set(true, forKey: TopicKeywordStore.legacyImportedKey ?? "")
         var cloud = store(["Hockey"])
         cloud.add("News", at: date(10))
 
-        let result = TopicKeywordStore.reconcile(defaults: defaults, cloudData: cloud.encoded, legacyKeywords: { [] })
+        let result = TopicKeywordStore.reconcile(defaults: defaults, cloudData: cloud.encoded)
 
         #expect(result.store.keywords == ["Hockey", "News"])
         #expect(result.localChanged)

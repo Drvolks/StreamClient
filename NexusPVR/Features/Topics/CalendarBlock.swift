@@ -36,14 +36,18 @@ struct CalendarBlock: View {
                     .lineLimit(1)
             }
             if height > 58, hasBadges {
-                badges
+                ViewThatFits(in: .horizontal) {
+                    badges(compact: false)
+                    badges(compact: true)
+                }
             }
         }
         .padding(.leading, 9)
         .padding(.trailing, 5)
         // Tight blocks (a short program right before another) keep their title line.
         .padding(.vertical, height > 24 ? 4 : 2)
-        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topLeading)
+        // The minimum keeps badges too wide for a week's column inside it.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topLeading)
         .background(fill)
         .overlay(alignment: .leading) {
             Rectangle().fill(topicColor).frame(width: 4)
@@ -73,12 +77,12 @@ struct CalendarBlock: View {
         program.shouldShowLiveBadge || program.shouldShowNewBadge || isScheduled || isCatchupAvailable
     }
 
-    private var badges: some View {
+    private func badges(compact: Bool) -> some View {
         HStack(spacing: 4) {
-            if program.shouldShowLiveBadge { LiveBadge() }
-            if program.shouldShowNewBadge && !isCatchupAvailable { NewBadge() }
-            if isScheduled { RecBadge(isActive: isAiring) }
-            if isCatchupAvailable { CatchupBadge() }
+            if program.shouldShowLiveBadge { StatusBadge.live(compact: compact) }
+            if program.shouldShowNewBadge && !isCatchupAvailable { StatusBadge.new(compact: compact) }
+            if isScheduled { StatusBadge.recording(isActive: isAiring, compact: compact) }
+            if isCatchupAvailable { StatusBadge.catchup(compact: compact) }
         }
         .fixedSize()
     }

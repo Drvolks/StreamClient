@@ -10,8 +10,11 @@ import CryptoKit
 
 nonisolated enum MD5Hasher {
     static func hash(_ string: String) -> String {
-        let data = Data(string.utf8)
-        let digest = Insecure.MD5.hash(data: data)
-        return digest.map { String(format: "%02x", $0) }.joined()
+        Insecure.MD5.hash(data: Data(string.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// What NextPVR's `session.login` expects.
+    static func login(pin: String, salt: String) -> String {
+        hash(":\(hash(pin)):\(salt)")
     }
 }

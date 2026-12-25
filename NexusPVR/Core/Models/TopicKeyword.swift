@@ -7,7 +7,7 @@
 
 import Foundation
 
-nonisolated struct TopicKeyword: Codable, Equatable, Sendable {
+nonisolated struct TopicKeyword: SyncedEntry {
     /// The keyword as the user typed it.
     let name: String
     /// Where it sits in the topic list; ties are broken by keyword.
@@ -21,6 +21,8 @@ nonisolated struct TopicKeyword: Codable, Equatable, Sendable {
         case name, order, updatedAt
         case isRemoved = "removed"
     }
+
+    var isExpendable: Bool { isRemoved }
 
     /// Which of two entries for the same keyword to keep: the newer one. On a
     /// tie every device must pick the same winner, so the removal, then the

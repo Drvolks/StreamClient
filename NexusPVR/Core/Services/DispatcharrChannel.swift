@@ -40,53 +40,14 @@ nonisolated struct DispatcharrChannel: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-
-        // id can be Int or String
-        if let intId = try? container.decode(Int.self, forKey: .id) {
-            id = intId
-        } else if let stringId = try? container.decode(String.self, forKey: .id),
-                  let parsed = Int(stringId) {
-            id = parsed
-        } else {
-            let raw = try container.decode(String.self, forKey: .id)
-            id = abs(raw.hashValue)
-        }
-
+        id = try container.lenientID(forKey: .id).id
         name = try container.decode(String.self, forKey: .name)
         channelNumber = try container.decodeIfPresent(Double.self, forKey: .channelNumber)
         tvgId = try container.decodeIfPresent(String.self, forKey: .tvgId)
         uuid = try container.decodeIfPresent(String.self, forKey: .uuid)
-
-        // logo_id can be Int or String
-        if let intLogo = try? container.decode(Int.self, forKey: .logoId) {
-            logoId = intLogo
-        } else if let stringLogo = try? container.decodeIfPresent(String.self, forKey: .logoId),
-                  let parsed = Int(stringLogo) {
-            logoId = parsed
-        } else {
-            logoId = nil
-        }
-
-        // epg_data_id can be Int or String
-        if let intEpg = try? container.decode(Int.self, forKey: .epgDataId) {
-            epgDataId = intEpg
-        } else if let stringEpg = try? container.decodeIfPresent(String.self, forKey: .epgDataId),
-                  let parsed = Int(stringEpg) {
-            epgDataId = parsed
-        } else {
-            epgDataId = nil
-        }
-
-        // channel_group_id can be Int or String
-        if let intGroup = try? container.decode(Int.self, forKey: .channelGroupId) {
-            channelGroupId = intGroup
-        } else if let stringGroup = try? container.decodeIfPresent(String.self, forKey: .channelGroupId),
-                  let parsed = Int(stringGroup) {
-            channelGroupId = parsed
-        } else {
-            channelGroupId = nil
-        }
-
+        logoId = container.lenientInt(forKey: .logoId)
+        epgDataId = container.lenientInt(forKey: .epgDataId)
+        channelGroupId = container.lenientInt(forKey: .channelGroupId)
         isCatchup = try container.decodeIfPresent(Bool.self, forKey: .isCatchup) ?? false
         catchupDays = try container.decodeIfPresent(Int.self, forKey: .catchupDays) ?? 0
     }

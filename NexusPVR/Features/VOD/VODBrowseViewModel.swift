@@ -78,13 +78,7 @@ final class VODBrowseViewModel: ObservableObject {
         error = nil
         defer { if current == generation { isLoading = false } }
         do {
-            let page = try await provider.getVODItems(
-                kind: kind,
-                page: 1,
-                pageSize: pageSize,
-                search: trimmedSearch.isEmpty ? nil : trimmedSearch,
-                category: selectedCategory?.filterValue
-            )
+            let page = try await page(1)
             guard current == generation else { return }
             items = page.items
             totalCount = page.totalCount
@@ -109,13 +103,7 @@ final class VODBrowseViewModel: ObservableObject {
         isLoadingMore = true
         defer { isLoadingMore = false }
         do {
-            let page = try await provider.getVODItems(
-                kind: kind,
-                page: nextPage,
-                pageSize: pageSize,
-                search: trimmedSearch.isEmpty ? nil : trimmedSearch,
-                category: selectedCategory?.filterValue
-            )
+            let page = try await page(nextPage)
             guard current == generation else { return }
             // A library that changed between pages can repeat an item.
             let known = Set(items.map(\.id))
@@ -126,6 +114,13 @@ final class VODBrowseViewModel: ObservableObject {
         } catch {
             // Keep what is shown; scrolling again retries.
         }
+    }
+
+    private func page(_ number: Int) async throws -> VODPage {
+        try await provider.getVODItems(
+            kind: kind, page: number, pageSize: pageSize,
+            search: trimmedSearch.nonEmpty, category: selectedCategory?.filterValue
+        )
     }
 
     func selectCategory(_ category: VODCategory?) async {

@@ -1,43 +1,39 @@
+//
+//  MPVRecordingMonitor.swift
+//  nextpvr-apple-client
+//
+//  Estimates the growing duration of an in-progress recording from the HLS
+//  playlist or the file size, without disrupting playback
+//
+
 import Foundation
 
-/// Estimates the growing duration of an in-progress recording via HTTP HEAD
-/// requests, without disrupting playback.
-///
-/// EOF handling (reload at current position) is done by `MPVPlayerCore`'s
-/// position-polling timer via `checkRecordingEOF()`. This class provides
-/// updated duration estimates so the player can reload proactively before
-/// EOF when possible.
+/// Stalls at the write edge are handled by `MPVPlayerCore.checkRecordingStalled`.
+/// This class only provides updated duration estimates.
 nonisolated final class MPVRecordingMonitor {
-    private(set) var currentURL: String?
+    private(set) var currentURL: URL?
+    private(set) var recordingStartTime: Date?
+    /// The latest estimated duration. Returns 0 if no estimate is available.
+    private(set) var estimatedDuration: Double = 0
+    private var headers: [String: String] = [:]
 
     private var baselineDuration: Double = 0
-    private var baselineContentLength: Int64 = 0
+    private var baselineContentLength: Double = 0
     private var baselineCaptured = false
-    private var _estimatedDuration: Double = 0
     private var lastRefreshTime: Date = .distantPast
     private var refreshInFlight = false
 
-    var headers: [String: String] = [:]
-    var recordingStartTime: Date?
-
     /// How often to poll the server (seconds). HEAD requests are just headers
     /// (few hundred bytes), so polling frequently is fine.
-    var refreshInterval: TimeInterval = 2
-
-    /// Called periodically with the estimated total duration (seconds).
-    var onDurationEstimate: ((Double) -> Void)?
-
-    /// Called when the recording finishes (detected by MPVPlayerCore when
-    /// two consecutive EOFs yield the same duration).
-    var onRecordingFinished: (() -> Void)?
-
-    /// The latest estimated duration. Returns 0 if no estimate is available.
-    var estimatedDuration: Double { _estimatedDuration }
+    private static let refreshInterval: TimeInterval = 2
 
     private var isHLS: Bool {
-        guard let currentURL else { return false }
-        let lower = currentURL.lowercased()
-        return lower.hasSuffix(".m3u8") || lower.contains("/hls/")
+        guard let address = currentURL?.absoluteString.lowercased() else { return false }
+        return address.hasSuffix(".m3u8") || address.contains("/hls/")
+    }
+
+    private var elapsed: Double {
+        recordingStartTime.map { max(0, Date().timeIntervalSince($0)) } ?? 0
     }
 
     private lazy var urlSession: URLSession = {
@@ -46,32 +42,20 @@ nonisolated final class MPVRecordingMonitor {
         return URLSession(configuration: config)
     }()
 
-    /// No-op kept for call-site compatibility.
-    func configure(mpv: OpaquePointer) {}
-
-    /// Start duration estimation. Call after `mpv_initialize()` and `loadfile`.
-    func start(mpv: OpaquePointer, url: String, startTime: Date? = nil, headers: [String: String] = [:]) {
-        let effectiveStart = startTime ?? self.recordingStartTime
-        let effectiveHeaders = headers.isEmpty ? self.headers : headers
+    /// Start duration estimation. Call after `loadfile`.
+    func start(url: URL, startTime: Date?, headers: [String: String] = [:]) {
         stop()
-        self.currentURL = url
-        self.recordingStartTime = effectiveStart
-        self.headers = effectiveHeaders
-        baselineCaptured = false
-        if let start = recordingStartTime {
-            _estimatedDuration = max(0, Date().timeIntervalSince(start))
-        } else {
-            _estimatedDuration = 0
-        }
+        currentURL = url
+        recordingStartTime = startTime
+        self.headers = headers
+        estimatedDuration = elapsed
         lastRefreshTime = .distantPast
-        print("RecordingMonitor: started for \(url) (initial duration=\(_estimatedDuration)s)")
     }
 
-    /// Stop estimation.
     func stop() {
         currentURL = nil
         baselineCaptured = false
-        _estimatedDuration = 0
+        estimatedDuration = 0
         headers = [:]
         recordingStartTime = nil
     }
@@ -79,38 +63,15 @@ nonisolated final class MPVRecordingMonitor {
     /// Call periodically (e.g. from the position-polling timer) with the
     /// current mpv duration so the monitor can capture its baseline.
     func updateBaseline(duration: Double) {
-        guard !baselineCaptured else { return }
-
-        if isHLS {
-            var initial = duration
-            if let start = recordingStartTime {
-                initial = max(initial, Date().timeIntervalSince(start))
-            }
-            if initial > 0 {
-                baselineDuration = initial
-                _estimatedDuration = initial
-                baselineCaptured = true
-                print("RecordingMonitor: HLS baseline set to \(String(format: "%.1f", initial))s")
-                fetchHLSPlaylistDuration { [weak self] hlsDuration in
-                    guard let self else { return }
-                    self._estimatedDuration = max(self._estimatedDuration, hlsDuration)
-                    self.onDurationEstimate?(self._estimatedDuration)
-                }
-            }
-            return
-        }
-
-        guard duration > 0 else { return }
-        baselineDuration = duration
-        _estimatedDuration = duration
+        let initial = isHLS ? max(duration, elapsed) : duration
+        guard !baselineCaptured, initial > 0 else { return }
         baselineCaptured = true
-
-        fetchContentLength { [weak self] size in
-            guard let self else { return }
-            self.baselineContentLength = size
-            print("RecordingMonitor: baseline captured — "
-                + "duration=\(String(format: "%.1f", duration))s, "
-                + "size=\(size) bytes")
+        baselineDuration = initial
+        estimatedDuration = initial
+        if isHLS {
+            fetchPlaylistDuration()
+        } else {
+            fetchContentLength { [weak self] in self?.baselineContentLength = $0 }
         }
     }
 
@@ -123,104 +84,54 @@ nonisolated final class MPVRecordingMonitor {
     /// Called every position-polling tick (~0.5s). Fires a refresh request if
     /// enough time has elapsed.
     func refreshIfNeeded() {
-        guard !refreshInFlight else { return }
+        guard !refreshInFlight, currentURL != nil else { return }
+        if isHLS {
+            estimatedDuration = max(estimatedDuration, elapsed)
+        } else if baselineContentLength <= 0 || baselineDuration <= 0 {
+            return
+        }
+        guard Date().timeIntervalSince(lastRefreshTime) >= Self.refreshInterval else { return }
+        lastRefreshTime = Date()
 
         if isHLS {
-            guard currentURL != nil else { return }
-            // Update immediately based on elapsed time if recordingStartTime is present
-            if let start = recordingStartTime {
-                let elapsed = max(0, Date().timeIntervalSince(start))
-                if elapsed > _estimatedDuration {
-                    _estimatedDuration = elapsed
-                    onDurationEstimate?(elapsed)
-                }
-            }
-
-            guard Date().timeIntervalSince(lastRefreshTime) >= refreshInterval else { return }
-            lastRefreshTime = Date()
-            refreshInFlight = true
-
-            fetchHLSPlaylistDuration { [weak self] hlsDuration in
+            fetchPlaylistDuration()
+        } else {
+            fetchContentLength { [weak self] size in
                 guard let self else { return }
-                self.refreshInFlight = false
-                if hlsDuration > 0 {
-                    self._estimatedDuration = max(self._estimatedDuration, hlsDuration)
-                    self.onDurationEstimate?(self._estimatedDuration)
-                }
+                estimatedDuration = baselineDuration * size / baselineContentLength
             }
-            return
         }
+    }
 
-        guard baselineContentLength > 0, baselineDuration > 0 else { return }
-        guard Date().timeIntervalSince(lastRefreshTime) >= refreshInterval else { return }
+    // MARK: - Requests
 
-        lastRefreshTime = Date()
+    private func fetchPlaylistDuration() {
+        fetch("GET") { [weak self] data, response in
+            let header = response.value(forHTTPHeaderField: "X-Recording-Total-Duration").flatMap(Double.init) ?? 0
+            let duration = header > 0
+                ? header
+                : data.flatMap { String(data: $0, encoding: .utf8) }.map(HLSPlaylistDuration.totalSeconds) ?? 0
+            guard let self, response.isHTTPSuccess else { return }
+            estimatedDuration = max(estimatedDuration, duration)
+        }
+    }
+
+    private func fetchContentLength(_ use: @escaping (Double) -> Void) {
+        fetch("HEAD") { _, response in
+            let length = response.value(forHTTPHeaderField: "Content-Length").flatMap(Double.init) ?? 0
+            if length > 0 { use(length) }
+        }
+    }
+
+    private func fetch(_ method: String, _ use: @escaping (Data?, HTTPURLResponse) -> Void) {
+        guard let currentURL else { return }
+        var request = URLRequest(url: currentURL)
+        request.httpMethod = method
+        request.allHTTPHeaderFields = headers
         refreshInFlight = true
-
-        fetchContentLength { [weak self] newSize in
-            guard let self, newSize > 0 else {
-                self?.refreshInFlight = false
-                return
-            }
-            let estimated = self.baselineDuration * Double(newSize) / Double(self.baselineContentLength)
-            self._estimatedDuration = estimated
-            self.refreshInFlight = false
-            self.onDurationEstimate?(estimated)
-        }
-    }
-
-    // MARK: - Private
-
-    private func fetchHLSPlaylistDuration(completion: @escaping (Double) -> Void) {
-        guard let urlString = currentURL, let url = URL(string: urlString) else {
-            refreshInFlight = false
-            return
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        for (k, v) in headers {
-            request.setValue(v, forHTTPHeaderField: k)
-        }
-
         urlSession.dataTask(with: request) { [weak self] data, response, _ in
-            guard let self else { return }
-            guard let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode) else {
-                self.refreshInFlight = false
-                return
-            }
-
-            if let durHeader = http.value(forHTTPHeaderField: "X-Recording-Total-Duration"),
-               let headerDuration = Double(durHeader), headerDuration > 0 {
-                completion(headerDuration)
-                return
-            }
-
-            guard let data = data,
-                  let text = String(data: data, encoding: .utf8) else {
-                self.refreshInFlight = false
-                return
-            }
-
-            completion(HLSPlaylistDuration.totalSeconds(in: text))
-        }.resume()
-    }
-
-    private func fetchContentLength(completion: @escaping (Int64) -> Void) {
-        guard let urlString = currentURL, let url = URL(string: urlString) else { return }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "HEAD"
-        for (k, v) in headers {
-            request.setValue(v, forHTTPHeaderField: k)
-        }
-
-        urlSession.dataTask(with: request) { _, response, _ in
-            guard let http = response as? HTTPURLResponse,
-                  let clStr = http.value(forHTTPHeaderField: "Content-Length"),
-                  let cl = Int64(clStr), cl > 0 else { return }
-            completion(cl)
+            if let response = response as? HTTPURLResponse { use(data, response) }
+            self?.refreshInFlight = false
         }.resume()
     }
 }

@@ -15,6 +15,13 @@ nonisolated enum VODKind: String, CaseIterable, Identifiable, Sendable {
 
     var title: String { rawValue }
 
+    var symbol: String {
+        switch self {
+        case .movies: "film"
+        case .series: "rectangle.stack"
+        }
+    }
+
     /// Path component under `/api/vod/`.
     var apiPath: String {
         switch self {
@@ -34,7 +41,7 @@ nonisolated enum VODKind: String, CaseIterable, Identifiable, Sendable {
     /// "1 movie", "12 series".
     func countLabel(_ count: Int) -> String {
         switch self {
-        case .movies: "\(count) movie\(count == 1 ? "" : "s")"
+        case .movies: count.counted("movie")
         case .series: "\(count) series"
         }
     }

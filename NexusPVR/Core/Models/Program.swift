@@ -7,15 +7,6 @@
 
 import Foundation
 
-private struct DynamicCodingKey: CodingKey {
-    var stringValue: String
-    var intValue: Int? { nil }
-    init?(intValue: Int) { return nil }
-    init?(stringValue: String) { self.stringValue = stringValue }
-}
-
-// MARK: - Series Info
-
 nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
     let id: Int
     let name: String
@@ -25,13 +16,13 @@ nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
     let end: Int   // Unix timestamp
     let genres: [String]?
     let channelId: Int?
-    let season: Int?
-    let episode: Int?
-    let bannerURL: String?
+    var season: Int?
+    var episode: Int?
+    var bannerURL: String?
     /// Flagged as new / live by the server's EPG data (Dispatcharr), apart
     /// from any marker in the title. Read `isNew` / `isLiveBroadcast` instead.
-    let flaggedNew: Bool
-    let flaggedLive: Bool
+    var flaggedNew = false
+    var flaggedLive = false
 
     var startDate: Date {
         Date(timeIntervalSince1970: TimeInterval(start))
@@ -49,9 +40,10 @@ nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
         Int(duration / 60)
     }
 
-    var isCurrentlyAiring: Bool {
-        let now = Date()
-        return startDate <= now && endDate > now
+    var isCurrentlyAiring: Bool { isAiring(at: Date()) }
+
+    func isAiring(at date: Date) -> Bool {
+        startDate <= date && endDate > date
     }
 
     var hasEnded: Bool {
@@ -114,100 +106,28 @@ nonisolated struct Program: Identifiable, Decodable, Hashable, Sendable {
         case episode
         case isNew = "is_new", isLive = "is_live"
     }
-
-    init(id: Int, name: String, subtitle: String?, desc: String?, start: Int, end: Int, genres: [String]?, channelId: Int?, season: Int? = nil, episode: Int? = nil, bannerURL: String? = nil, flaggedNew: Bool = false, flaggedLive: Bool = false) {
-        self.id = id
-        self.name = name
-        self.subtitle = subtitle
-        self.desc = desc
-        self.start = start
-        self.end = end
-        self.genres = genres
-        self.channelId = channelId
-        self.season = season
-        self.episode = episode
-        self.bannerURL = bannerURL
-        self.flaggedNew = flaggedNew
-        self.flaggedLive = flaggedLive
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-
-        // ID: try event_id first, then id
-        if let eventId = try? container.decode(Int.self, forKey: .eventId) {
-            id = eventId
-        } else {
-            id = try container.decode(Int.self, forKey: .id)
-        }
-
-        // Name: try title first, then name
-        if let title = try? container.decode(String.self, forKey: .title) {
-            name = title
-        } else {
-            name = try container.decode(String.self, forKey: .name)
-        }
-
-        subtitle = try container.decodeIfPresent(String.self, forKey: .subtitle)
-
-        // Description: try description first, then desc
-        if let description = try? container.decode(String.self, forKey: .description) {
-            desc = description
-        } else {
-            desc = try container.decodeIfPresent(String.self, forKey: .desc)
-        }
-
-        // Start time
-        if let startTime = try? container.decode(Int.self, forKey: .startTime) {
-            start = startTime
-        } else {
-            start = try container.decode(Int.self, forKey: .start)
-        }
-
-        // End time
-        if let endTime = try? container.decode(Int.self, forKey: .endTime) {
-            end = endTime
-        } else {
-            end = try container.decode(Int.self, forKey: .end)
-        }
-
-        genres = try container.decodeIfPresent([String].self, forKey: .genres)
-
-        if let chId = try? container.decode(Int.self, forKey: .channel_id) {
-            channelId = chId
-        } else {
-            channelId = try container.decodeIfPresent(Int.self, forKey: .channelId)
-        }
-
-        season = try container.decodeIfPresent(Int.self, forKey: .season)
-        episode = try container.decodeIfPresent(Int.self, forKey: .episode)
-        flaggedNew = (try? container.decodeIfPresent(Bool.self, forKey: .isNew)) ?? false
-        flaggedLive = (try? container.decodeIfPresent(Bool.self, forKey: .isLive)) ?? false
-
-        let dynamic = try decoder.container(keyedBy: DynamicCodingKey.self)
-        bannerURL = Program.decodeFirstString(
-            from: dynamic,
-            keys: [
-                "banner", "banner_url", "series_banner", "series_image",
-                "poster", "poster_url", "artwork", "artwork_url",
-                "image", "image_url", "thumbnail", "thumbnail_url"
-            ]
-        )
-    }
-
-    private static func decodeFirstString(from container: KeyedDecodingContainer<DynamicCodingKey>, keys: [String]) -> String? {
-        for key in keys {
-            guard let codingKey = DynamicCodingKey(stringValue: key) else { continue }
-            if let value = try? container.decodeIfPresent(String.self, forKey: codingKey),
-               !value.isEmpty {
-                return value
-            }
-        }
-        return nil
-    }
 }
 
 nonisolated extension Program {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try (try? container.decode(Int.self, forKey: .eventId)) ?? container.decode(Int.self, forKey: .id),
+            name: try (try? container.decode(String.self, forKey: .title)) ?? container.decode(String.self, forKey: .name),
+            subtitle: try container.decodeIfPresent(String.self, forKey: .subtitle),
+            desc: try (try? container.decode(String.self, forKey: .description)) ?? container.decodeIfPresent(String.self, forKey: .desc),
+            start: try (try? container.decode(Int.self, forKey: .startTime)) ?? container.decode(Int.self, forKey: .start),
+            end: try (try? container.decode(Int.self, forKey: .endTime)) ?? container.decode(Int.self, forKey: .end),
+            genres: try container.decodeIfPresent([String].self, forKey: .genres),
+            channelId: try (try? container.decode(Int.self, forKey: .channel_id)) ?? container.decodeIfPresent(Int.self, forKey: .channelId),
+            season: try container.decodeIfPresent(Int.self, forKey: .season),
+            episode: try container.decodeIfPresent(Int.self, forKey: .episode),
+            bannerURL: try decoder.artworkURL(),
+            flaggedNew: (try? container.decodeIfPresent(Bool.self, forKey: .isNew)) ?? false,
+            flaggedLive: (try? container.decodeIfPresent(Bool.self, forKey: .isLive)) ?? false
+        )
+    }
+
     static var preview: Program {
         Program(
             id: 12345,

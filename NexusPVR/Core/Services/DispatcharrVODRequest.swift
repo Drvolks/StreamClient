@@ -58,20 +58,11 @@ nonisolated enum DispatcharrVODRequest {
     /// The proxy answers with a redirect to a per-session URL, which the
     /// player follows on its own. `stream` picks the source; nil leaves the
     /// choice to the server (its account priority).
-    static func movieStreamURL(baseURL: String, uuid: String, stream: VODStream? = nil) -> URL? {
-        guard !uuid.isEmpty else { return nil }
-        return proxyURL("\(baseURL)/proxy/vod/movie/\(uuid)", stream: stream)
-    }
-
-    static func episodeStreamURL(baseURL: String, uuid: String, stream: VODStream? = nil) -> URL? {
-        guard !uuid.isEmpty else { return nil }
-        return proxyURL("\(baseURL)/proxy/vod/episode/\(uuid)", stream: stream)
-    }
-
-    private static func proxyURL(_ string: String, stream: VODStream?) -> URL? {
-        guard let stream else { return URL(string: string) }
-        guard var components = URLComponents(string: string) else { return nil }
-        components.queryItems = stream.queryItems
+    static func streamURL(baseURL: String, for playable: VODPlayable, stream: VODStream? = nil) -> URL? {
+        let kind = playable.isEpisode ? "episode" : "movie"
+        guard !playable.uuid.isEmpty,
+              var components = URLComponents(string: "\(baseURL)/proxy/vod/\(kind)/\(playable.uuid)") else { return nil }
+        components.queryItems = stream?.queryItems
         return components.url
     }
 }

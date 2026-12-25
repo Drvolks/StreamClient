@@ -8,44 +8,6 @@
 import Foundation
 import Combine
 
-struct NetworkEvent: Identifiable, Sendable {
-    let id = UUID()
-    let timestamp: Date
-    let method: String
-    let path: String
-    let statusCode: Int?
-    let isSuccess: Bool
-    let durationMs: Int
-    let responseSize: Int
-    let errorDetail: String?
-    /// Host the request or stream went to, with a non-default port when one
-    /// was used (e.g. "pvr.example.com" or "192.168.1.50:8866"). Tells the
-    /// server address and the custom host apart in the log (#165).
-    var host: String? = nil
-    /// Set on the row that stands for a playback session; the session itself
-    /// is in `NetworkEventLog.sessions`.
-    var sessionId: UUID? = nil
-
-    /// "host" or "host:port" for `url`; nil when it has no host.
-    nonisolated static func hostLabel(for url: URL?) -> String? {
-        guard let url, let host = url.host, !host.isEmpty else { return nil }
-        if let port = url.port { return "\(host):\(port)" }
-        return host
-    }
-}
-
-/// Protocol for logging network events — allows test doubles and alternative implementations.
-protocol NetworkEventLogging: AnyObject, Sendable {
-    nonisolated func log(_ event: NetworkEvent)
-    /// Starts, adds to, or ends a playback session. Callable from any thread;
-    /// updates are applied in the order they are sent.
-    nonisolated func logPlayback(_ update: PlaybackSessionUpdate)
-}
-
-extension NetworkEventLogging {
-    nonisolated func logPlayback(_ update: PlaybackSessionUpdate) {}
-}
-
 /// Concrete observable implementation for network event logging.
 @MainActor
 final class NetworkEventLog: ObservableObject, NetworkEventLogging {
@@ -148,11 +110,6 @@ final class NetworkEventLog: ObservableObject, NetworkEventLogging {
         playbackLineCount = 0
     }
 
-    /// The whole log as shareable text (header, events, full sessions).
-    func exportText() -> String {
-        EventLogExporter.text(events: events, sessions: sessions)
-    }
-
     /// Only failures go to the console (debug builds). Requests that
     /// succeed, and the "request started" notes, would drown them out; the
     /// in-app Event Log still keeps every event.
@@ -165,12 +122,6 @@ final class NetworkEventLog: ObservableObject, NetworkEventLogging {
         f.dateFormat = "HH:mm:ss"
         return f
     }()
-
-    var formattedLog: String {
-        events.map { event in
-            Self.consoleLine(for: event)
-        }.joined(separator: "\n")
-    }
 
     nonisolated static func consoleLine(for event: NetworkEvent) -> String {
         let time = timeFormatter.string(from: event.timestamp)

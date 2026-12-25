@@ -14,38 +14,47 @@ struct MidnightActionCell: View {
     let systemImage: String
     let help: String
     var isEnabled = true
-    var isDimmed = false
+    var isBusy = false
+    /// Nil uses the normal ink.
+    var tint: Color?
     var hoverFill: Color?
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovering = false
 
-    private var isHot: Bool { isHovering && isEnabled }
+    private var isHot: Bool { isHovering && isEnabled && !isBusy }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(isHot ? MidnightPalette.fieldInk : MidnightPalette.ink)
+            icon
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
                     if isHot {
-                        if let hoverFill {
-                            Rectangle().fill(hoverFill)
-                        } else {
-                            Rectangle().fill(MidnightGradients.field(colorScheme))
-                        }
+                        Rectangle().fill(
+                            hoverFill.map(AnyShapeStyle.init) ?? AnyShapeStyle(MidnightGradients.field(colorScheme))
+                        )
                     }
                 }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .opacity(isDimmed || !isEnabled ? 0.35 : 1)
+        .disabled(!isEnabled || isBusy)
+        .opacity(isEnabled ? 1 : 0.35)
         .onHover { isHovering = $0 }
         .help(help)
         .accessibilityLabel(help)
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if isBusy {
+            ProgressView().controlSize(.small)
+        } else {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(isHot ? MidnightPalette.fieldInk : tint ?? MidnightPalette.ink)
+        }
     }
 }
 #endif

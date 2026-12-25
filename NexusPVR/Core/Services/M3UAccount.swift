@@ -23,6 +23,9 @@ nonisolated struct M3UAccount: Decodable, Identifiable {
     let accountType: String?
     let profiles: [Profile]
 
+    var isInUse: Bool { isActive && !locked }
+    var hasFailed: Bool { status != "success" }
+
     enum CodingKeys: String, CodingKey {
         case id, name, status, locked, profiles
         case serverUrl = "server_url"
@@ -33,42 +36,14 @@ nonisolated struct M3UAccount: Decodable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-
-        // id can be Int or String
-        if let intId = try? container.decode(Int.self, forKey: .id) {
-            id = intId
-        } else if let stringId = try? container.decode(String.self, forKey: .id),
-                  let parsed = Int(stringId) {
-            id = parsed
-        } else {
-            let raw = try container.decode(String.self, forKey: .id)
-            id = abs(raw.hashValue)
-        }
-
+        id = try container.lenientID(forKey: .id).id
         name = (try? container.decode(String.self, forKey: .name)) ?? "Unknown"
         serverUrl = (try? container.decode(String.self, forKey: .serverUrl)) ?? ""
         status = (try? container.decode(String.self, forKey: .status)) ?? "unknown"
         updatedAt = try? container.decode(String.self, forKey: .updatedAt)
         accountType = try? container.decode(String.self, forKey: .accountType)
-
-        // is_active can be Bool or Int (0/1)
-        if let boolVal = try? container.decode(Bool.self, forKey: .isActive) {
-            isActive = boolVal
-        } else if let intVal = try? container.decode(Int.self, forKey: .isActive) {
-            isActive = intVal != 0
-        } else {
-            isActive = true
-        }
-
-        // locked can be Bool or Int (0/1)
-        if let boolVal = try? container.decode(Bool.self, forKey: .locked) {
-            locked = boolVal
-        } else if let intVal = try? container.decode(Int.self, forKey: .locked) {
-            locked = intVal != 0
-        } else {
-            locked = false
-        }
-
+        isActive = container.lenientBool(forKey: .isActive) ?? true
+        locked = container.lenientBool(forKey: .locked) ?? false
         profiles = (try? container.decode([Profile].self, forKey: .profiles)) ?? []
     }
 }

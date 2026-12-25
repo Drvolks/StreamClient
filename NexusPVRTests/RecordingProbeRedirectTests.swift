@@ -17,7 +17,7 @@ struct RecordingProbeRedirectTests {
     private let auth = ["Authorization": "Bearer abc"]
 
     private func redirected(from original: String, to target: String) -> URLRequest {
-        SameServerAuthRedirectDelegate.redirect(
+        RedirectDelegate.redirect(
             URLRequest(url: URL(string: target)!),
             from: URL(string: original),
             headers: auth
@@ -55,7 +55,7 @@ struct RecordingProbeRedirectTests {
     func keepsExistingHeader() {
         var target = URLRequest(url: URL(string: "http://pvr.local/b")!)
         target.setValue("Bearer other", forHTTPHeaderField: "Authorization")
-        let request = SameServerAuthRedirectDelegate.redirect(
+        let request = RedirectDelegate.redirect(
             target, from: URL(string: "http://pvr.local/a"), headers: auth
         )
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer other")
@@ -77,25 +77,25 @@ struct RecordingProbeRedirectTests {
 
     @Test("Recognises an HLS playlist, not MKV data")
     func detectsPlaylist() {
-        #expect(RecordingsViewModel.isHLSPlaylist(Data(finished.utf8)))
-        #expect(!RecordingsViewModel.isHLSPlaylist(Data([0x1A, 0x45, 0xDF, 0xA3])))
-        #expect(!RecordingsViewModel.isHLSPlaylist(Data()))
+        #expect(HLSPlaylistDuration.isPlaylist(Data(finished.utf8)))
+        #expect(!HLSPlaylistDuration.isPlaylist(Data([0x1A, 0x45, 0xDF, 0xA3])))
+        #expect(!HLSPlaylistDuration.isPlaylist(Data()))
     }
 
     @Test("A finished playlist's length is the sum of its segments")
     func finishedPlaylistDuration() {
-        #expect(RecordingsViewModel.completedHLSPlaylistDuration(from: Data(finished.utf8)) == 10)
+        #expect(HLSPlaylistDuration.finishedSeconds(in: Data(finished.utf8)) == 10)
     }
 
     @Test("A playlist that is still growing has no final length")
     func growingPlaylist() {
         let growing = finished.replacingOccurrences(of: "#EXT-X-ENDLIST", with: "")
-        #expect(RecordingsViewModel.completedHLSPlaylistDuration(from: Data(growing.utf8)) == nil)
+        #expect(HLSPlaylistDuration.finishedSeconds(in: Data(growing.utf8)) == nil)
     }
 
     @Test("A finished playlist with no segments has no length")
     func emptyPlaylist() {
         let empty = "#EXTM3U\n#EXT-X-ENDLIST\n"
-        #expect(RecordingsViewModel.completedHLSPlaylistDuration(from: Data(empty.utf8)) == nil)
+        #expect(HLSPlaylistDuration.finishedSeconds(in: Data(empty.utf8)) == nil)
     }
 }

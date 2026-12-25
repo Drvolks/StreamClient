@@ -16,34 +16,33 @@ import Foundation
 /// Deliberately device-local — a file on this Mac has no business syncing
 /// through iCloud KVS the way `UserPreferences` does.
 nonisolated struct DownloadItem: Identifiable, Codable, Equatable, Hashable, Sendable {
-    let id: UUID
+    var id = UUID()
     /// Programme or recording title, shown as the row's primary line.
     let title: String
     /// Episode title, where the source had one.
-    let subtitle: String?
-    let channelName: String?
+    var subtitle: String?
+    var channelName: String?
     /// Scheduled broadcast window, for display and for `expectedDuration`.
-    let programStart: Date?
-    let programEnd: Date?
+    var programStart: Date?
+    var programEnd: Date?
     /// How long the finished download should be, in seconds — the denominator
     /// the progress bar needs. `nil` only when the source can't say, and the
     /// row falls back to an indeterminate indicator.
-    let expectedDuration: Double?
+    var expectedDuration: Double?
     let source: DownloadSource
-    let createdAt: Date
+    var createdAt = Date()
     /// Seconds of programme actually written, filled in when the job ends.
     var writtenSeconds: Double?
     /// Size on disk in bytes, filled in when the job ends.
     var byteSize: Int64?
-    var state: DownloadState
-    /// How far playback has got, in seconds. Local to this device — a
-    /// downloaded file has no server-side position to sync with.
-    var playbackPosition: Double?
-
     /// Container the file was written in. Normally `mp4`; `MediaRemuxer` falls
     /// back to Matroska for codecs MP4 has no tag for, and the library has to
     /// remember which one it got.
-    var fileExtension: String
+    var fileExtension = "mp4"
+    var state = DownloadState.queued
+    /// How far playback has got, in seconds. Local to this device — a
+    /// downloaded file has no server-side position to sync with.
+    var playbackPosition: Double?
 
     /// The media file's name inside the downloads directory. Derived from `id`
     /// rather than the title so nothing has to be escaped, sanitised, or
@@ -91,38 +90,6 @@ nonisolated struct DownloadItem: Identifiable, Codable, Equatable, Hashable, Sen
     var displayTitle: String {
         guard let subtitle, !subtitle.isEmpty else { return title }
         return "\(title) - \(subtitle)"
-    }
-
-    init(
-        id: UUID = UUID(),
-        title: String,
-        subtitle: String? = nil,
-        channelName: String? = nil,
-        programStart: Date? = nil,
-        programEnd: Date? = nil,
-        expectedDuration: Double? = nil,
-        source: DownloadSource,
-        createdAt: Date = Date(),
-        writtenSeconds: Double? = nil,
-        byteSize: Int64? = nil,
-        fileExtension: String = "mp4",
-        state: DownloadState = .queued,
-        playbackPosition: Double? = nil
-    ) {
-        self.id = id
-        self.title = title
-        self.subtitle = subtitle
-        self.channelName = channelName
-        self.programStart = programStart
-        self.programEnd = programEnd
-        self.expectedDuration = expectedDuration
-        self.source = source
-        self.createdAt = createdAt
-        self.writtenSeconds = writtenSeconds
-        self.byteSize = byteSize
-        self.fileExtension = fileExtension
-        self.state = state
-        self.playbackPosition = playbackPosition
     }
 }
 
